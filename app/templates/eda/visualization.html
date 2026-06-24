@@ -1,0 +1,425 @@
+{% extends "base.html" %}
+
+{% block title %}Визуализации - {{ dataset.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-chart-line"></i> Визуализация данных: {{ dataset.name }}
+    </h2>
+    <div class="btn-group">
+        <a href="/datasets/{{ dataset.id }}/view" class="btn btn-secondary">
+            <i class="fas fa-table"></i> Просмотр данных
+        </a>
+        <a href="/eda/{{ dataset.id }}/overview" class="btn btn-info">
+            <i class="fas fa-chart-pie"></i> Обзор
+        </a>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Control Panel -->
+    <div class="col-md-3">
+        <div class="card mb-4">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0"><i class="fas fa-sliders-h"></i> Управление графиком</h5>
+            </div>
+            <div class="card-body">
+                <form id="plotForm">
+                    <!-- Plot Type -->
+                    <div class="mb-3">
+                        <label for="plotType" class="form-label">Тип графика</label>
+                        <select class="form-select" id="plotType" name="plot_type" required>
+                            <option value="">Выберите тип...</option>
+                            <option value="scatter">Диаграмма рассеяния</option>
+                            <option value="line">Линейный график</option>
+                            <option value="bar">Столбчатая диаграмма</option>
+                            <option value="histogram">Гистограмма</option>
+                            <option value="boxplot">Ящик с усами (Box plot)</option>
+                            <option value="violin">Скрипичный график</option>
+                            <option value="correlation_heatmap">Тепловая карта корреляций</option>
+                            <option value="pairplot">Парный график</option>
+                            <option value="distribution">Анализ распределения</option>
+                            <option value="missing_values">Пропущенные значения</option>
+                        </select>
+                    </div>
+
+                    <!-- Dynamic Parameters -->
+                    <div id="dynamicParams">
+                        <!-- Parameters will be added dynamically -->
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="fas fa-chart-bar"></i> Построить график
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Quick Plots -->
+        <div class="card">
+            <div class="card-header bg-success text-white">
+                <h5 class="mb-0"><i class="fas fa-bolt"></i> Быстрые графики</h5>
+            </div>
+            <div class="card-body">
+                <div class="list-group">
+                    <button class="list-group-item list-group-item-action"
+                            onclick="generateQuickPlot('correlation_heatmap', {})">
+                        <i class="fas fa-th"></i> Тепловая карта корреляций
+                    </button>
+                    <button class="list-group-item list-group-item-action"
+                            onclick="generateQuickPlot('missing_values', {})">
+                        <i class="fas fa-exclamation-triangle"></i> График пропусков
+                    </button>
+
+                    {% for col in numeric_columns[:5] %}
+                    <button class="list-group-item list-group-item-action"
+                            onclick="generateQuickPlot('distribution', {column: '{{ col }}'})">
+                        <i class="fas fa-chart-area"></i> {{ col }} Распределение
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Plot Area -->
+    <div class="col-md-9">
+        <div class="card">
+            <div class="card-header">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Результат построения</h5>
+                    <div class="btn-group">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="downloadPlot()">
+                            <i class="fas fa-download"></i> Скачать
+                        </button>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="zoomPlot()">
+                            <i class="fas fa-search-plus"></i> Увеличить
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body text-center" id="plotContainer">
+                <div class="placeholder-plot">
+                    <i class="fas fa-chart-bar fa-5x text-muted mb-3"></i>
+                    <h4 class="text-muted">Выберите параметры графика и нажмите "Построить"</h4>
+                    <p class="text-muted">Визуализации помогают лучше понять данные</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Plot Gallery -->
+        <div class="card mt-4">
+            <div class="card-header">
+                <h5 class="mb-0">Галерея графиков</h5>
+            </div>
+            <div class="card-body">
+                <div class="row" id="plotGallery">
+                    <!-- Generated plots will appear here -->
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Plot Zoom Modal -->
+<div class="modal fade" id="plotZoomModal" tabindex="-1">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Предпросмотр графика</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center" id="zoomedPlot">
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Массив для хранения сгенерированных графиков
+let plotHistory = [];
+let currentPlot = null;
+
+// Обработчик изменения типа графика
+$('#plotType').on('change', function() {
+    const plotType = $(this).val();
+    const paramsDiv = $('#dynamicParams');
+
+    let html = '';
+
+    if (plotType === 'scatter' || plotType === 'line') {
+        html += `
+            <div class="mb-3">
+                <label class="form-label">Ось X</label>
+                <select class="form-select" name="x_col" required>
+                    <option value="">Выберите столбец...</option>
+                    {% for col in all_columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Ось Y</label>
+                <select class="form-select" name="y_col" required>
+                    <option value="">Выберите столбец...</option>
+                    {% for col in all_columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        `;
+
+        if (plotType === 'scatter') {
+            html += `
+                <div class="mb-3">
+                    <label class="form-label">Цвет по (Необязательно)</label>
+                    <select class="form-select" name="hue_col">
+                        <option value="">Нет</option>
+                        {% for col in all_columns %}
+                        <option value="{{ col }}">{{ col }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            `;
+        }
+    }
+
+    if (plotType === 'histogram' || plotType === 'boxplot' || plotType === 'violin' || plotType === 'distribution') {
+        html += `
+            <div class="mb-3">
+                <label class="form-label">Столбец</label>
+                <select class="form-select" name="column" required>
+                    <option value="">Выберите столбец...</option>
+                    {% for col in numeric_columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        `;
+
+        if (plotType === 'boxplot' || plotType === 'violin') {
+            html += `
+                <div class="mb-3">
+                    <label class="form-label">Группировка по (Необязательно)</label>
+                    <select class="form-select" name="group_by">
+                        <option value="">Нет</option>
+                        {% for col in all_columns %}
+                        <option value="{{ col }}">{{ col }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            `;
+        }
+
+        if (plotType === 'histogram') {
+            html += `
+                <div class="mb-3">
+                    <label class="form-label">Количество интервалов (bins)</label>
+                    <input type="number" class="form-control" name="bins" value="30" min="5" max="100">
+                </div>
+            `;
+        }
+    }
+
+    if (plotType === 'bar') {
+        html += `
+            <div class="mb-3">
+                <label class="form-label">Категория (X)</label>
+                <select class="form-select" name="x_col" required>
+                    <option value="">Выберите столбец...</option>
+                    {% for col in all_columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Значение (Y)</label>
+                <select class="form-select" name="y_col" required>
+                    <option value="">Выберите столбец...</option>
+                    {% for col in numeric_columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        `;
+    }
+
+    if (plotType === 'pairplot') {
+        html += `
+            <div class="mb-3">
+                <label class="form-label">Столбцы</label>
+                <select class="form-select" name="columns" multiple size="5">
+                    {% for col in numeric_columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+                <small class="text-muted">Удерживайте Ctrl/Cmd для выбора нескольких (макс. 5)</small>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Цвет по (Необязательно)</label>
+                <select class="form-select" name="hue_col">
+                    <option value="">Нет</option>
+                    {% for col in all_columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        `;
+    }
+
+    if (plotType === 'correlation_heatmap' || plotType === 'missing_values') {
+        html += '<p class="text-muted">Дополнительные параметры не требуются</p>';
+    }
+
+    paramsDiv.html(html);
+});
+
+// Обработчик отправки формы
+$('#plotForm').on('submit', function(e) {
+    e.preventDefault();
+
+    const plotType = $('#plotType').val();
+    if (!plotType) {
+        alert('Пожалуйста, выберите тип графика');
+        return;
+    }
+
+    const params = {};
+    $('#plotForm').serializeArray().forEach(function(item) {
+        if (item.name !== 'plot_type') {
+            params[item.name] = item.value;
+        }
+    });
+
+    generatePlot(plotType, params);
+});
+
+// Функция генерации графика
+function generatePlot(plotType, params) {
+    const plotContainer = $('#plotContainer');
+
+    // Показываем лоадер
+    plotContainer.html(`
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Загрузка...</span>
+            </div>
+            <p class="mt-2">Построение графика...</p>
+        </div>
+    `);
+
+    $.ajax({
+        url: '/eda/{{ dataset.id }}/generate-plot',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            plot_type: plotType,
+            params: params
+        }),
+        success: function(response) {
+            const imgSrc = 'data:image/png;base64,' + response.image;
+
+            // Сохраняем текущий график
+            currentPlot = {
+                type: plotType,
+                params: params,
+                image: imgSrc,
+                timestamp: new Date()
+            };
+
+            // Добавляем в историю
+            plotHistory.push(currentPlot);
+
+            // Отображаем график
+            plotContainer.html(`<img src="${imgSrc}" class="img-fluid" alt="Сгенерированный график">`);
+
+            // Добавляем в галерею
+            addToGallery(currentPlot);
+        },
+        error: function(xhr) {
+            plotContainer.html(`
+                <div class="alert alert-danger">
+                    <i class="fas fa-exclamation-circle"></i>
+                    Ошибка при построении графика: ${xhr.responseJSON?.detail || 'Неизвестная ошибка'}
+                </div>
+            `);
+        }
+    });
+}
+
+// Функция быстрой генерации графика
+function generateQuickPlot(plotType, params) {
+    $('#plotType').val(plotType).trigger('change');
+
+    // Устанавливаем параметры
+    Object.keys(params).forEach(function(key) {
+        $(`[name="${key}"]`).val(params[key]);
+    });
+
+    $('#plotForm').submit();
+}
+
+// Добавление графика в галерею
+function addToGallery(plot) {
+    const gallery = $('#plotGallery');
+    const card = `
+        <div class="col-md-4 mb-3">
+            <div class="card">
+                <img src="${plot.image}" class="card-img-top" alt="График">
+                <div class="card-body">
+                    <h6 class="card-title">${plot.type}</h6>
+                    <small class="text-muted">${plot.timestamp.toLocaleTimeString()}</small>
+                    <div class="btn-group btn-group-sm mt-2 w-100">
+                        <button class="btn btn-outline-primary" onclick="showPlot('${plot.image}')">
+                            <i class="fas fa-search-plus"></i>
+                        </button>
+                        <button class="btn btn-outline-success" onclick="downloadPlotImage('${plot.image}')">
+                            <i class="fas fa-download"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    gallery.prepend(card);
+}
+
+// Показать график в модальном окне
+function showPlot(imageSrc) {
+    $('#zoomedPlot').html(`<img src="${imageSrc}" class="img-fluid" alt="Увеличенный график">`);
+    $('#plotZoomModal').modal('show');
+}
+
+// Скачать график
+function downloadPlot() {
+    if (currentPlot) {
+        downloadPlotImage(currentPlot.image);
+    } else {
+        alert('Сначала создайте график');
+    }
+}
+
+// Функция скачивания изображения
+function downloadPlotImage(imageSrc) {
+    const link = document.createElement('a');
+    link.href = imageSrc;
+    link.download = `plot_${Date.now()}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+// Zoom функция
+function zoomPlot() {
+    if (currentPlot) {
+        showPlot(currentPlot.image);
+    } else {
+        alert('Сначала создайте график');
+    }
+}
+</script>
+{% endblock %}

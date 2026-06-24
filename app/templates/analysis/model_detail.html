@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block title %}Model: {{ model.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="fas fa-brain"></i> {{ model.name }}</h2>
+    <div class="btn-group">
+        <a href="/analysis/models/{{ model.id }}/predict" class="btn btn-success">
+            <i class="fas fa-bullseye"></i> Predict
+        </a>
+        <a href="/analysis/{{ model.dataset_id }}/models" class="btn btn-secondary">
+            <i class="fas fa-list"></i> All Models
+        </a>
+        <button onclick="deleteModel({{ model.id }})" class="btn btn-outline-danger">
+            <i class="fas fa-trash"></i>
+        </button>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Левая колонка -->
+    <div class="col-md-4">
+        <!-- Информация о модели -->
+        <div class="card shadow mb-3">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0"><i class="fas fa-info-circle"></i> Model Info</h5>
+            </div>
+            <div class="card-body">
+                <p><strong>Type:</strong>
+                    <span class="badge bg-info">{{ model.model_type }}</span>
+                </p>
+                <p><strong>Target:</strong> {{ model.target_column }}</p>
+                <p><strong>Features ({{ model.feature_columns|length }}):</strong></p>
+                <ul class="small">
+                    {% for f in model.feature_columns %}
+                    <li>{{ f }}</li>
+                    {% endfor %}
+                </ul>
+                {% if model.parameters %}
+                <p><strong>Parameters:</strong></p>
+                <ul class="small">
+                    {% for key, val in model.parameters.items() %}
+                    <li>{{ key }}: {{ val }}</li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+                <p><strong>Test size:</strong> {{ (model.test_size * 100)|int }}%</p>
+                <p><strong>Created:</strong> {{ model.created_at.strftime('%Y-%m-%d %H:%M') }}</p>
+            </div>
+        </div>
+
+        <!-- Метрики -->
+        {% if metrics %}
+        <div class="card shadow mb-3">
+            <div class="card-header bg-success text-white">
+                <h5 class="mb-0"><i class="fas fa-chart-bar"></i> Metrics</h5>
+            </div>
+            <div class="card-body">
+                {% if metrics.get('r2') is not none %}
+                <div class="mb-3 text-center">
+                    {% set r2_val = metrics.r2 %}
+                    <h3 class="text-{{ 'success' if r2_val > 0.7 else 'warning' if r2_val > 0.4 else 'danger' }} mb-1">
+                        {{ (r2_val * 100)|round(2) }}%
+                    </h3>
+                    <small class="text-muted">R² Score</small>
+                    <div class="progress mt-2" style="height: 6px;">
+                        <div class="progress-bar bg-{{ 'success' if r2_val > 0.7 else 'warning' if r2_val > 0.4 else 'danger' }}"
+                             style="width: {{ (r2_val * 100)|int }}%"></div>
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if metrics.get('rmse') is not none %}
+                <p><strong>RMSE:</strong> {{ "%.4f"|format(metrics.rmse) }}</p>
+                {% endif %}
+
+                {% if metrics.get('mae') is not none %}
+                <p><strong>MAE:</strong> {{ "%.4f"|format(metrics.mae) }}</p>
+                {% endif %}
+
+                {% if metrics.get('mse') is not none %}
+                <p><strong>MSE:</strong> {{ "%.4f"|format(metrics.mse) }}</p>
+                {% endif %}
+
+                {% if metrics.get('intercept') is not none %}
+                <p><strong>Intercept:</strong> {{ "%.4f"|format(metrics.intercept) }}</p>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Правая колонка -->
+    <div class="col-md-8">
+        <!-- График остатков -->
+        {% if residuals_plot %}
+        <div class="card shadow mb-3">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="fas fa-chart-line"></i> Residuals Analysis</h5>
+            </div>
+            <div class="card-body text-center">
+                <img src="data:image/png;base64,{{ residuals_plot }}" class="img-fluid" alt="Residuals Plot">
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- График важности признаков -->
+        {% if feature_importance_plot %}
+        <div class="card shadow mb-3">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="fas fa-star"></i> Feature Importance</h5>
+            </div>
+            <div class="card-body text-center">
+                <img src="data:image/png;base64,{{ feature_importance_plot }}" class="img-fluid" alt="Feature Importance">
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Таблица коэффициентов -->
+        {% if metrics and metrics.get('coefficients') %}
+        <div class="card shadow mb-3">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="fas fa-list-ol"></i> Feature Coefficients</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Feature</th>
+                                <th>Coefficient</th>
+                                <th>Impact</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for feat, coef in metrics.coefficients.items() %}
+                            <tr>
+                                <td><strong>{{ feat }}</strong></td>
+                                <td><code>{{ "%.6f"|format(coef) }}</code></td>
+                                <td>
+                                    {% if coef > 0 %}
+                                    <span class="badge bg-success">Positive ↑</span>
+                                    {% elif coef < 0 %}
+                                    <span class="badge bg-danger">Negative ↓</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary">None</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Если ничего нет -->
+        {% if not residuals_plot and not feature_importance_plot and not (metrics and metrics.get('coefficients')) %}
+        <div class="card shadow">
+            <div class="card-body text-center py-5 text-muted">
+                <i class="fas fa-chart-bar fa-4x mb-3 d-block"></i>
+                <h5>No additional visualizations available</h5>
+                <p>Use the <strong>Predict</strong> button to make predictions with this model.</p>
+                <a href="/analysis/models/{{ model.id }}/predict" class="btn btn-success mt-2">
+                    <i class="fas fa-bullseye"></i> Make Prediction
+                </a>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function deleteModel(modelId) {
+    if (confirm('Are you sure you want to delete this model? This action cannot be undone.')) {
+        var form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/analysis/models/' + modelId + '/delete';
+        document.body.appendChild(form);
+        form.submit();
+    }
+}
+</script>
+{% endblock %}

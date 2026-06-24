@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Главная{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-10">
+        <div class="text-center mb-5">
+            <h1 class="display-4">Добро пожаловать в приложение регрессионного анализа</h1>
+            <p class="lead text-muted">Начните анализ ваших данных с помощью мощных регрессионных моделей</p>
+        </div>
+
+        <div class="row">
+            <div class="col-md-4 mb-4">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body text-center">
+                        <i class="fas fa-project-diagram fa-3x text-primary mb-3"></i>
+                        <h5>Проекты</h5>
+                        <p class="text-muted">Организуйте работу в проектах</p>
+                        <a href="/projects" class="btn btn-primary">
+                            <i class="fas fa-folder"></i> Мои проекты
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4 mb-4">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body text-center">
+                        <i class="fas fa-chart-pie fa-3x text-success mb-3"></i>
+                        <h5>Анализ</h5>
+                        <p class="text-muted">Исследуйте и визуализируйте данные</p>
+                        <a href="/projects" class="btn btn-success">
+                            <i class="fas fa-chart-line"></i> Начать анализ
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4 mb-4">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body text-center">
+                        <i class="fas fa-robot fa-3x text-warning mb-3"></i>
+                        <h5>ML модели</h5>
+                        <p class="text-muted">Обучайте регрессионные модели</p>
+                        <a href="/projects" class="btn btn-warning">
+                            <i class="fas fa-brain"></i> Обучение моделей
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

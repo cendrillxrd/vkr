@@ -1,0 +1,837 @@
+{% extends "base.html" %}
+
+{% block title %}Просмотр датасета - {{ dataset.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-table"></i> {{ dataset.name }}
+    </h2>
+    <div class="btn-group">
+        <button class="btn btn-warning" onclick="showEncodeModal()">
+            <i class="fas fa-code"></i> Кодировать категории
+        </button>
+        <a href="/eda/{{ dataset.id }}/overview" class="btn btn-info">
+            <i class="fas fa-chart-bar"></i> EDA
+        </a>
+        <a href="/eda/{{ dataset.id }}/visualization" class="btn btn-success">
+            <i class="fas fa-chart-line"></i> Визуализации
+        </a>
+        <a href="/analysis/{{ dataset.id }}/train" class="btn btn-primary">
+            <i class="fas fa-brain"></i> Обучить модель
+        </a>
+        <a href="/analysis/{{ dataset.id }}/auto-train" class="btn btn-success">
+            <i class="fas fa-magic"></i> Авто-обучение
+        </a>
+    </div>
+</div>
+
+<!-- Filter Panel -->
+<div class="card mb-3 shadow-sm">
+    <div class="card-header">
+        <div class="d-flex justify-content-between align-items-center">
+            <h6 class="mb-0"><i class="fas fa-filter"></i> Фильтрация данных</h6>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#filterPanel">
+                <i class="fas fa-chevron-down"></i>
+            </button>
+        </div>
+    </div>
+    <div class="collapse show" id="filterPanel">
+        <div class="card-body">
+            <div id="filtersContainer">
+                <!-- Filter rows will be added here -->
+            </div>
+            <div class="mt-2">
+                <button class="btn btn-sm btn-outline-primary" onclick="addFilter()">
+                    <i class="fas fa-plus"></i> Добавить фильтр
+                </button>
+                <button class="btn btn-sm btn-success" onclick="applyFilters()">
+                    <i class="fas fa-check"></i> Применить фильтры
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" onclick="clearFilters()">
+                    <i class="fas fa-undo"></i> Сбросить
+                </button>
+                <span class="ms-3 text-muted small" id="filterStatus"></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Data Table -->
+<div class="card shadow-sm">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Таблица данных</h5>
+        <div>
+            <span class="badge bg-secondary me-2" id="rowCounter">
+                {{ total_rows }} строк × {{ columns|length }} столбцов
+            </span>
+            <button class="btn btn-sm btn-outline-warning me-1" onclick="handleAllMissing('drop')" title="Удалить строки с пропусками">
+                <i class="fas fa-broom"></i> Удалить NA
+            </button>
+            <button class="btn btn-sm btn-outline-info" onclick="handleAllMissing('fill')" title="Заполнить пропуски средним">
+                <i class="fas fa-fill"></i> Заполнить NA
+            </button>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-striped table-hover mb-0" id="dataTable">
+                <thead>
+                    <tr>
+                        <th style="width: 50px;">#</th>
+                        {% for column in columns %}
+                        <th>
+                            <a href="?page={{ current_page }}&per_page={{ per_page }}&sort_column={{ column }}&sort_direction={% if sort_column == column and sort_direction == 'asc' %}desc{% else %}asc{% endif %}"
+                               class="text-decoration-none text-dark">
+                                {{ column }}
+                                {% if sort_column == column %}
+                                    {% if sort_direction == 'asc' %}
+                                    <i class="fas fa-sort-up text-primary"></i>
+                                    {% else %}
+                                    <i class="fas fa-sort-down text-primary"></i>
+                                    {% endif %}
+                                {% else %}
+                                    <i class="fas fa-sort text-muted opacity-25"></i>
+                                {% endif %}
+                            </a>
+                            <br>
+                            <small class="text-muted">{{ column_types.get(column, 'text') }}</small>
+                        </th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in data %}
+                    {% set row_num = loop.index0 + (current_page - 1) * per_page %}
+                    <tr>
+                        <td class="text-muted small">{{ row_num + 1 }}</td>
+                        {% for column in columns %}
+                        {% set col_type = column_types.get(column, 'text') %}
+                        <td class="editable-cell"
+                            data-row="{{ row_num }}"
+                            data-column="{{ column }}"
+                            data-type="{{ col_type }}"
+                            data-original="{{ row[column] if row[column] is not none else '' }}">
+                            {% if row[column] is none %}
+                                <span class="text-muted fst-italic">null</span>
+                            {% elif col_type == 'boolean' %}
+                                {% if row[column] == True or row[column] == 'True' or row[column] == 1 or row[column] == '1' %}
+                                    <span class="badge bg-success">True</span>
+                                {% elif row[column] == False or row[column] == 'False' or row[column] == 0 or row[column] == '0' %}
+                                    <span class="badge bg-danger">False</span>
+                                {% else %}
+                                    {{ row[column] }}
+                                {% endif %}
+                            {% elif col_type == 'numeric' %}
+                                {{ "%.4f"|format(row[column]|float) if row[column] is not none else 'null' }}
+                            {% elif col_type == 'integer' %}
+                                {{ row[column]|int if row[column] is not none else 'null' }}
+                            {% else %}
+                                {{ row[column] }}
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                    {% if data|length == 0 %}
+                    <tr>
+                        <td colspan="{{ columns|length + 1 }}" class="text-center py-5 text-muted">
+                            <i class="fas fa-inbox fa-3x mb-3 d-block"></i>
+                            <h5>Нет данных для отображения</h5>
+                            <p>Попробуйте изменить фильтры или загрузите новые данные</p>
+                        </td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Pagination -->
+    {% if total_pages > 1 %}
+    <div class="card-footer">
+        <nav>
+            <ul class="pagination justify-content-center mb-0">
+                {% if current_page > 1 %}
+                <li class="page-item">
+                    <a class="page-link" href="?page=1&per_page={{ per_page }}&sort_column={{ sort_column or '' }}&sort_direction={{ sort_direction or 'asc' }}">Первая</a>
+                </li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ current_page - 1 }}&per_page={{ per_page }}&sort_column={{ sort_column or '' }}&sort_direction={{ sort_direction or 'asc' }}">Предыдущая</a>
+                </li>
+                {% endif %}
+
+                {% set start_page = [1, current_page - 2] | max %}
+                {% set end_page = [total_pages, current_page + 2] | min %}
+
+                {% for page_num in range(start_page, end_page + 1) %}
+                <li class="page-item {% if page_num == current_page %}active{% endif %}">
+                    <a class="page-link" href="?page={{ page_num }}&per_page={{ per_page }}&sort_column={{ sort_column or '' }}&sort_direction={{ sort_direction or 'asc' }}">{{ page_num }}</a>
+                </li>
+                {% endfor %}
+
+                {% if current_page < total_pages %}
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ current_page + 1 }}&per_page={{ per_page }}&sort_column={{ sort_column or '' }}&sort_direction={{ sort_direction or 'asc' }}">Следующая</a>
+                </li>
+                <li class="page-item">
+                    <a class="page-link" href="?page={{ total_pages }}&per_page={{ per_page }}&sort_column={{ sort_column or '' }}&sort_direction={{ sort_direction or 'asc' }}">Последняя</a>
+                </li>
+                {% endif %}
+            </ul>
+        </nav>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Encode Modal -->
+<div class="modal fade" id="encodeModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title">
+                    <i class="fas fa-code"></i> Кодирование категориальных столбцов
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info small">
+                    <i class="fas fa-info-circle"></i>
+                    Преобразование текстовых столбцов в числовой формат для ML моделей.
+                    Будет создан новый закодированный датасет.
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Метод кодирования</label>
+                    <select class="form-select" id="encodeMethod">
+                        <option value="onehot">One-Hot кодирование (бинарные столбцы для каждой категории)</option>
+                        <option value="label">Label кодирование (0, 1, 2... для каждой категории)</option>
+                        <option value="ordinal">Частотное кодирование (как часто встречается значение)</option>
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Столбцы для кодирования</label>
+                    <p class="text-muted small">Выберите текстовые/категориальные столбцы для преобразования в числовой формат.</p>
+                    <div id="encodeColumnsList" style="max-height: 250px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 5px;">
+                        {% set has_cat = namespace(count=0) %}
+                        {% for col in columns %}
+                            {% set col_type = column_types.get(col, 'text') %}
+                            <div class="form-check">
+                                <input class="form-check-input encode-column" type="checkbox"
+                                       value="{{ col }}" id="enc_{{ loop.index }}"
+                                       {% if col_type in ['text', 'object'] %}checked{% endif %}>
+                                <label class="form-check-label" for="enc_{{ loop.index }}">
+                                    <strong>{{ col }}</strong>
+                                    <small class="text-muted">({{ col_type }})</small>
+                                </label>
+                            </div>
+                            {% if col_type in ['text', 'object'] %}
+                                {% set has_cat.count = has_cat.count + 1 %}
+                            {% endif %}
+                        {% endfor %}
+
+                        {% if has_cat.count == 0 %}
+                        <p class="text-muted text-center py-3">
+                            <i class="fas fa-info-circle"></i>
+                            Очевидных текстовых столбцов не обнаружено. Вы все равно можете выбрать любой столбец для кодирования.
+                        </p>
+                        {% endif %}
+                    </div>
+                    <small class="text-muted mt-1">
+                        <i class="fas fa-lightbulb"></i> Совет: Выбирайте столбцы с текстовыми значениями (имена, категории, метки) для кодирования.
+                    </small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-warning" id="encodeButton"
+                        onclick="encodeColumns()" {% if has_cat.count == 0 %}disabled{% endif %}>
+                    <i class="fas fa-code"></i> Кодировать и создать датасет
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ========== ТИПЫ КОЛОНОК (из сервера) ==========
+var COLUMN_TYPES = {{ column_types | tojson | safe }};
+console.log('Column types loaded:', COLUMN_TYPES);
+
+// ========== ФИЛЬТРЫ ==========
+
+function addFilter() {
+    var filterHtml = `
+        <div class="filter-row row mb-2 align-items-center">
+            <div class="col-md-4">
+                <select class="form-select form-select-sm filter-column" onchange="onFilterColumnChange(this)">
+                    <option value="">Выберите столбец...</option>
+                    {% for col in columns %}
+                    <option value="{{ col }}">{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select class="form-select form-select-sm filter-operation" onchange="onFilterOperationChange(this)">
+                    <option value="equals">= Равно</option>
+                    <option value="not_equals">≠ Не равно</option>
+                    <option value="greater_than">&gt; Больше чем</option>
+                    <option value="less_than">&lt; Меньше чем</option>
+                    <option value="greater_equal">≥ Больше или равно</option>
+                    <option value="less_equal">≤ Меньше или равно</option>
+                    <option value="contains">Содержит текст</option>
+                    <option value="not_contains">Не содержит</option>
+                    <option value="starts_with">Начинается с</option>
+                    <option value="ends_with">Заканчивается на</option>
+                    <option value="between">Между (мин-макс)</option>
+                    <option value="is_null">Пусто (null)</option>
+                    <option value="not_null">Не пусто</option>
+                </select>
+            </div>
+            <div class="col-md-3 filter-value-container">
+                <input type="text" class="form-control form-control-sm filter-value" placeholder="Значение">
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-sm btn-danger" onclick="this.closest('.filter-row').remove()">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+        </div>
+    `;
+    document.getElementById('filtersContainer').insertAdjacentHTML('beforeend', filterHtml);
+}
+
+function onFilterColumnChange(select) {
+    var column = select.value;
+    var type = column ? (COLUMN_TYPES[column] || 'text') : 'text';
+    var row = select.closest('.filter-row');
+    var operationSelect = row.querySelector('.filter-operation');
+    updateFilterValueInput(row, type, operationSelect.value);
+}
+
+function onFilterOperationChange(select) {
+    var row = select.closest('.filter-row');
+    var columnSelect = row.querySelector('.filter-column');
+    var column = columnSelect.value;
+    var type = column ? (COLUMN_TYPES[column] || 'text') : 'text';
+    updateFilterValueInput(row, type, select.value);
+}
+
+function updateFilterValueInput(row, type, operation) {
+    var valueContainer = row.querySelector('.filter-value-container');
+
+    if (operation === 'is_null' || operation === 'not_null') {
+        valueContainer.innerHTML = '<span class="text-muted small">Значение не требуется</span>';
+    } else if (operation === 'between') {
+        var inputType = (type === 'numeric' || type === 'integer') ? 'number' : 'text';
+        valueContainer.innerHTML = `
+            <div class="input-group input-group-sm">
+                <input type="${inputType}" class="form-control form-control-sm filter-value" placeholder="Мин" style="width:45%">
+                <span class="input-group-text" style="padding:0 5px;">до</span>
+                <input type="${inputType}" class="form-control form-control-sm filter-value-to" placeholder="Макс" style="width:45%">
+            </div>
+        `;
+    } else if (type === 'boolean') {
+        valueContainer.innerHTML = `
+            <select class="form-select form-select-sm filter-value">
+                <option value="true">True</option>
+                <option value="false">False</option>
+            </select>
+        `;
+    } else {
+        var inputType = (type === 'numeric' || type === 'integer') ? 'number' : 'text';
+        var placeholder = 'Значение';
+        if (type === 'numeric') placeholder = 'Число...';
+        else if (type === 'integer') placeholder = 'Целое число...';
+        else if (type === 'datetime') { inputType = 'date'; placeholder = 'ГГГГ-ММ-ДД'; }
+
+        valueContainer.innerHTML = `<input type="${inputType}" class="form-control form-control-sm filter-value" placeholder="${placeholder}">`;
+    }
+}
+
+function applyFilters() {
+    var filters = [];
+    var filterRows = document.querySelectorAll('.filter-row');
+
+    filterRows.forEach(function(row) {
+        var column = row.querySelector('.filter-column').value;
+        var operation = row.querySelector('.filter-operation').value;
+
+        if (!column || !operation) return;
+
+        var filterObj = { column: column, operation: operation };
+
+        if (operation === 'is_null' || operation === 'not_null') {
+            filterObj.value = null;
+        } else if (operation === 'between') {
+            var minEl = row.querySelector('.filter-value');
+            var maxEl = row.querySelector('.filter-value-to');
+            if (minEl && maxEl && minEl.value !== '' && maxEl.value !== '') {
+                filterObj.value = [minEl.value, maxEl.value];
+            } else return;
+        } else {
+            var valEl = row.querySelector('.filter-value');
+            if (!valEl || valEl.value === '') return;
+            filterObj.value = valEl.value;
+        }
+
+        filters.push(filterObj);
+    });
+
+    console.log('Применение фильтров:', filters);
+
+    if (filters.length === 0) {
+        clearFilters();
+        return;
+    }
+
+    document.getElementById('filterStatus').textContent = 'Применение...';
+
+    fetch('/datasets/{{ dataset.id }}/filter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filters: filters, page: 1, per_page: {{ per_page }} })
+    })
+    .then(function(response) {
+        if (!response.ok) {
+            return response.json().then(function(err) { throw new Error(err.detail || 'Ошибка фильтрации'); });
+        }
+        return response.json();
+    })
+    .then(function(response) {
+        updateTable(response);
+        var msg = 'Найдено ' + response.total_rows + ' строк';
+        document.getElementById('filterStatus').textContent = msg;
+        showToast(msg, 'success');
+    })
+    .catch(function(error) {
+        document.getElementById('filterStatus').textContent = 'Ошибка';
+        showToast('Ошибка: ' + error.message, 'danger');
+        console.error('Ошибка фильтрации:', error);
+    });
+}
+
+function clearFilters() {
+    document.getElementById('filtersContainer').innerHTML = '';
+    document.getElementById('filterStatus').textContent = '';
+    window.location.href = '?page=1&per_page={{ per_page }}';
+}
+
+function updateTable(response) {
+    var tbody = document.querySelector('#dataTable tbody');
+    tbody.innerHTML = '';
+
+    // Обновляем типы колонок если пришли новые
+    if (response.column_types) {
+        COLUMN_TYPES = response.column_types;
+    }
+
+    response.data.forEach(function(row, index) {
+        var tr = document.createElement('tr');
+
+        var tdNum = document.createElement('td');
+        tdNum.className = 'text-muted small';
+        tdNum.textContent = index + 1;
+        tr.appendChild(tdNum);
+
+        response.columns.forEach(function(column) {
+            var td = document.createElement('td');
+            td.className = 'editable-cell';
+            td.setAttribute('data-row', index);
+            td.setAttribute('data-column', column);
+
+            var colType = COLUMN_TYPES[column] || 'text';
+            td.setAttribute('data-type', colType);
+
+            var val = row[column];
+
+            if (val === null || val === undefined) {
+                td.innerHTML = '<span class="text-muted fst-italic">null</span>';
+                td.setAttribute('data-original', '');
+            } else {
+                var displayVal = formatDisplayValue(val, colType);
+                td.innerHTML = displayVal;
+                td.setAttribute('data-original', String(val));
+            }
+
+            tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+    });
+
+    document.getElementById('rowCounter').textContent = response.total_rows + ' строк × ' + response.columns.length + ' столбцов';
+}
+
+function formatDisplayValue(val, colType) {
+    if (colType === 'boolean') {
+        var isTrue = (val === true || val === 'True' || val === 'true' || val === 1 || val === '1');
+        return isTrue ? '<span class="badge bg-success">True</span>' : '<span class="badge bg-danger">False</span>';
+    } else if (colType === 'numeric') {
+        var num = parseFloat(val);
+        return isNaN(num) ? String(val) : num.toFixed(4);
+    } else if (colType === 'integer') {
+        var intVal = parseInt(val, 10);
+        return isNaN(intVal) ? String(val) : intVal.toString();
+    }
+    return String(val);
+}
+
+// ========== ВАЛИДАЦИЯ ПО ТИПУ КОЛОНКИ ==========
+
+function validateValue(value, colType) {
+    if (value === '' || value === null || value === undefined) {
+        return { valid: true, value: null };
+    }
+
+    var strValue = String(value).trim();
+
+    if (['null', 'none', 'nan', 'na', 'n/a', '-'].includes(strValue.toLowerCase())) {
+        return { valid: true, value: null };
+    }
+
+    switch (colType) {
+        case 'numeric':
+            var num = parseFloat(strValue);
+            if (isNaN(num)) {
+                return { valid: false, error: '"' + strValue + '" не является допустимым числом.' };
+            }
+            return { valid: true, value: num };
+
+        case 'integer':
+            var intNum = parseInt(strValue, 10);
+            if (isNaN(intNum)) {
+                return { valid: false, error: '"' + strValue + '" не является допустимым целым числом.' };
+            }
+            if (strValue.includes('.') || strValue.includes(',')) {
+                return { valid: false, error: '"' + strValue + '" десятичное число. Требуется целое.' };
+            }
+            return { valid: true, value: intNum };
+
+        case 'boolean':
+            var lower = strValue.toLowerCase();
+            if (['true', '1', 'yes', 'y', 't'].includes(lower)) return { valid: true, value: true };
+            if (['false', '0', 'no', 'n', 'f'].includes(lower)) return { valid: true, value: false };
+            return { valid: false, error: '"' + strValue + '" не является допустимым булевым значением. Используйте true/false.' };
+
+        case 'datetime':
+            if (!isNaN(Date.parse(strValue)) || /^\d{4}-\d{2}-\d{2}/.test(strValue)) {
+                return { valid: true, value: strValue };
+            }
+            return { valid: false, error: '"' + strValue + '" не является допустимой датой. Используйте ГГГГ-ММ-ДД.' };
+
+        default:
+            return { valid: true, value: strValue };
+    }
+}
+
+// ========== РЕДАКТИРОВАНИЕ ЯЧЕЙКИ ==========
+
+document.addEventListener('dblclick', function(e) {
+    var cell = e.target.closest('.editable-cell');
+    if (!cell) return;
+    if (cell.querySelector('input') || cell.querySelector('select')) return;
+
+    var currentValue = cell.getAttribute('data-original') || '';
+    var rowIndex = parseInt(cell.getAttribute('data-row'));
+    var column = cell.getAttribute('data-column');
+    var colType = COLUMN_TYPES[column] || 'text';
+
+    console.log('Редактирование ячейки:', { row: rowIndex, column: column, type: colType, value: currentValue });
+
+    var input = createEditInput(colType, currentValue);
+
+    cell.innerHTML = '';
+    cell.appendChild(input);
+    input.focus();
+    if (input.select) input.select();
+
+    function saveEdit() {
+        var newValue = (input.tagName === 'SELECT') ? input.value : input.value.trim();
+
+        console.log('Сохранение:', { newValue: newValue, type: colType });
+
+        var validation = validateValue(newValue, colType);
+
+        if (!validation.valid) {
+            cell.style.backgroundColor = '#f8d7da';
+            showToast(validation.error, 'danger');
+            setTimeout(function() {
+                cell.style.backgroundColor = '';
+                input.focus();
+                if (input.select) input.select();
+            }, 1000);
+            return;
+        }
+
+        var validValue = validation.value;
+
+        updateCellDisplay(cell, validValue, colType);
+
+        fetch('/datasets/{{ dataset.id }}/update-cell', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                row_index: rowIndex,
+                column: column,
+                value: validValue
+            })
+        })
+        .then(function(response) {
+            if (!response.ok) {
+                return response.json().then(function(err) { throw new Error(err.detail || 'Ошибка'); });
+            }
+            return response.json();
+        })
+        .then(function() {
+            cell.style.backgroundColor = '#d4edda';
+            showToast('✓ Ячейка обновлена', 'success');
+            setTimeout(function() { cell.style.backgroundColor = ''; }, 1500);
+        })
+        .catch(function(error) {
+            cell.style.backgroundColor = '#f8d7da';
+            showToast('Ошибка: ' + error.message, 'danger');
+            updateCellDisplay(cell, currentValue, colType);
+            setTimeout(function() { cell.style.backgroundColor = ''; }, 2000);
+        });
+    }
+
+    input.addEventListener('blur', function() {
+        setTimeout(function() {
+            if (cell.contains(input)) saveEdit();
+        }, 200);
+    });
+
+    input.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
+        if (e.key === 'Escape') { updateCellDisplay(cell, currentValue, colType); }
+    });
+});
+
+function createEditInput(colType, currentValue) {
+    var input;
+
+    if (colType === 'boolean') {
+        input = document.createElement('select');
+        input.className = 'form-select form-select-sm edit-input';
+        var isTrue = (currentValue === 'True' || currentValue === 'true');
+        var isFalse = (currentValue === 'False' || currentValue === 'false');
+        input.innerHTML = `
+            <option value="null" ${!isTrue && !isFalse ? 'selected' : ''}>null (пусто)</option>
+            <option value="True" ${isTrue ? 'selected' : ''}>True</option>
+            <option value="False" ${isFalse ? 'selected' : ''}>False</option>
+        `;
+    } else if (colType === 'numeric') {
+        input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        input.className = 'form-control form-control-sm edit-input';
+        input.value = currentValue;
+    } else if (colType === 'integer') {
+        input = document.createElement('input');
+        input.type = 'number';
+        input.step = '1';
+        input.className = 'form-control form-control-sm edit-input';
+        input.value = currentValue;
+    } else if (colType === 'datetime') {
+        input = document.createElement('input');
+        input.type = 'date';
+        input.className = 'form-control form-control-sm edit-input';
+        if (currentValue && !isNaN(Date.parse(currentValue))) {
+            input.value = new Date(currentValue).toISOString().slice(0, 10);
+        }
+    } else {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'form-control form-control-sm edit-input';
+        input.value = currentValue;
+    }
+
+    return input;
+}
+
+function updateCellDisplay(cell, value, colType) {
+    if (value === null || value === undefined || value === '') {
+        cell.innerHTML = '<span class="text-muted fst-italic">null</span>';
+        cell.setAttribute('data-original', '');
+    } else {
+        var displayVal = formatDisplayValue(value, colType);
+        cell.innerHTML = displayVal;
+        cell.setAttribute('data-original', String(value));
+    }
+}
+
+// ========== ENCODE CATEGORICAL ==========
+
+function showEncodeModal() {
+    var modal = new bootstrap.Modal(document.getElementById('encodeModal'));
+    modal.show();
+}
+
+function encodeColumns() {
+    var method = document.getElementById('encodeMethod').value;
+    var columns = [];
+    document.querySelectorAll('.encode-column:checked').forEach(function(cb) {
+        columns.push(cb.value);
+    });
+
+    if (columns.length === 0) {
+        showToast('Пожалуйста, выберите хотя бы один столбец для кодирования', 'warning');
+        return;
+    }
+
+    var btn = document.getElementById('encodeButton');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Кодирование...';
+
+    console.log('Кодирование:', { columns: columns, method: method });
+
+    fetch('/datasets/{{ dataset.id }}/encode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            columns: columns,
+            method: method
+        })
+    })
+    .then(function(response) {
+        if (!response.ok) {
+            return response.json().then(function(err) {
+                throw new Error(err.detail || 'Ошибка кодирования. Статус: ' + response.status);
+            });
+        }
+        return response.json();
+    })
+    .then(function(data) {
+        console.log('Ответ кодирования:', data);
+
+        // Закрываем модальное окно
+        var modal = bootstrap.Modal.getInstance(document.getElementById('encodeModal'));
+        if (modal) modal.hide();
+
+        // Проверяем, что dataset_id существует и это число
+        if (data && data.dataset_id && typeof data.dataset_id === 'number') {
+            showToast(data.message || 'Кодирование завершено! Перенаправление...', 'success');
+            setTimeout(function() {
+                window.location.href = '/datasets/' + data.dataset_id + '/view';
+            }, 1500);
+        } else {
+            showToast('Кодирование завершено! Обновление страницы...', 'success');
+            setTimeout(function() {
+                location.reload();
+            }, 1500);
+        }
+    })
+    .catch(function(error) {
+        showToast('Ошибка: ' + error.message, 'danger');
+        console.error('Ошибка кодирования:', error);
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-code"></i> Кодировать выбранные столбцы';
+    });
+}
+
+// ========== ПРОПУЩЕННЫЕ ЗНАЧЕНИЯ ==========
+
+function handleAllMissing(method) {
+    var msg = method === 'drop' ?
+        'Удалить все строки с пропущенными значениями?' :
+        'Заполнить пропущенные значения средним по столбцу?';
+
+    if (!confirm(msg)) return;
+
+    var strategy = { method: method };
+    if (method === 'fill') strategy.fill_method = 'mean';
+
+    fetch('/datasets/{{ dataset.id }}/handle-missing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ strategy: strategy })
+    })
+    .then(function(response) {
+        if (!response.ok) {
+            return response.json().then(function(err) { throw new Error(err.detail || 'Ошибка'); });
+        }
+        return response.json();
+    })
+    .then(function(data) {
+        showToast(data.message || 'Готово', 'success');
+        setTimeout(function() { location.reload(); }, 1000);
+    })
+    .catch(function(error) {
+        showToast('Ошибка: ' + error.message, 'danger');
+    });
+}
+
+// ========== УВЕДОМЛЕНИЯ ==========
+
+function showToast(message, type) {
+    var div = document.createElement('div');
+    div.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999;min-width:300px;max-width:500px;';
+    div.className = 'alert alert-' + (type || 'info') + ' alert-dismissible fade show shadow-lg';
+    div.innerHTML = '<strong>' + message + '</strong>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+    document.body.appendChild(div);
+    setTimeout(function() { div.remove(); }, 4000);
+}
+
+// ========== ИНИЦИАЛИЗАЦИЯ ==========
+
+document.addEventListener('DOMContentLoaded', function() {
+    addFilter();
+    console.log('Просмотр датасета готов. Столбцы:', {{ columns|tojson|safe }});
+});
+</script>
+
+<style>
+.editable-cell {
+    cursor: pointer;
+    transition: background-color 0.3s;
+    min-width: 50px;
+    position: relative;
+    padding: 4px 8px;
+}
+
+.editable-cell:hover {
+    background-color: #fff3cd !important;
+}
+
+.table-success {
+    transition: background-color 0.5s;
+    background-color: #d4edda !important;
+}
+
+.table-danger {
+    transition: background-color 0.5s;
+    background-color: #f8d7da !important;
+}
+
+.edit-input {
+    min-width: 80px;
+    padding: 2px 6px;
+    height: 28px;
+    border: 2px solid #0d6efd;
+    border-radius: 4px;
+    outline: none;
+}
+
+.edit-input:focus {
+    box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.25);
+}
+
+.filter-row {
+    background: #f8f9fa;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin-bottom: 8px;
+    border-left: 3px solid #0d6efd;
+}
+
+.filter-row select,
+.filter-row input {
+    font-size: 0.85rem;
+}
+</style>
+{% endblock %}

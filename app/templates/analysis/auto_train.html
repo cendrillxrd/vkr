@@ -1,0 +1,432 @@
+{% extends "base.html" %}
+
+{% block title %}Auto ML - {{ dataset.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-magic"></i> Автоматическое обучение: {{ dataset.name }}
+    </h2>
+    <div class="btn-group">
+        <a href="/datasets/{{ dataset.id }}/view" class="btn btn-secondary">
+            <i class="fas fa-table"></i> Данные
+        </a>
+        <a href="/analysis/{{ dataset.id }}/train" class="btn btn-outline-primary">
+            <i class="fas fa-cogs"></i> Ручной режим
+        </a>
+    </div>
+</div>
+
+<!-- Описание режима -->
+<div class="alert alert-info shadow-sm">
+    <div class="d-flex">
+        <div class="me-3">
+            <i class="fas fa-robot fa-3x"></i>
+        </div>
+        <div>
+            <h5>Автоматический режим обучения</h5>
+            <p class="mb-0">
+                Программа сама подготовит данные: удалит выбросы, заполнит пропуски, закодирует категории.
+                Затем обучит несколько моделей и выберет лучшую по качеству (R²).
+                <br><strong>Вам нужно только выбрать целевую переменную и нажать кнопку!</strong>
+            </p>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Панель настроек -->
+    <div class="col-md-4">
+        <div class="card shadow mb-4">
+            <div class="card-header bg-success text-white">
+                <h5 class="mb-0"><i class="fas fa-sliders-h"></i> Настройки</h5>
+            </div>
+            <div class="card-body">
+                <form id="autoTrainForm">
+                    <!-- Целевая переменная -->
+                    <div class="mb-3">
+                        <label for="target" class="form-label">
+                            <strong>Целевая переменная</strong>
+                            <small class="text-muted">(что предсказывать)</small>
+                        </label>
+                        <select class="form-select" id="target" name="target" required>
+                            <option value="">Выберите целевую переменную...</option>
+                            {% for col in numeric_columns %}
+                            <option value="{{ col }}">{{ col }}</option>
+                            {% endfor %}
+                        </select>
+                        <small class="text-muted">
+                            <i class="fas fa-lightbulb"></i> 
+                            Показаны числовые колонки. Если нужна другая — используйте 
+                            <a href="/analysis/{{ dataset.id }}/train">ручной режим</a>
+                        </small>
+                    </div>
+                    
+                    <!-- Признаки (опционально) -->
+                    <div class="mb-3">
+                        <label class="form-label">
+                            <strong>Признаки</strong>
+                            <small class="text-muted">(оставьте пустым для авто-выбора)</small>
+                        </label>
+                        <div style="max-height: 200px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 5px;">
+                            {% for col in all_columns %}
+                            <div class="form-check">
+                                <input class="form-check-input feature-checkbox" type="checkbox" 
+                                       value="{{ col }}" id="feat_{{ loop.index }}"
+                                       {% if column_types.get(col) in ['numeric', 'integer'] %}checked{% endif %}>
+                                <label class="form-check-label small" for="feat_{{ loop.index }}">
+                                    {{ col }}
+                                    <span class="text-muted">({{ column_types.get(col, '?') }})</span>
+                                </label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <small class="text-muted">
+                            Если не выбрано — программа использует все числовые колонки
+                        </small>
+                    </div>
+                    
+                    <!-- Размер тестовой выборки -->
+                    <div class="mb-3">
+                        <label class="form-label">
+                            <strong>Тестовая выборка: <span id="testSizeLabel">20%</span></strong>
+                        </label>
+                        <input type="range" class="form-range" id="testSize" 
+                               min="0.1" max="0.3" step="0.05" value="0.2"
+                               oninput="document.getElementById('testSizeLabel').textContent = Math.round(this.value * 100) + '%'">
+                    </div>
+                    
+                    <!-- Что будет делать программа -->
+                    <div class="mb-4">
+                        <label class="form-label"><strong>Программа автоматически:</strong></label>
+                        <ul class="list-unstyled small">
+                            <li>Удалит дубликаты</li>
+                            <li>Заполнит пропуски (медиана/мода)</li>
+                            <li>Удалит выбросы (метод IQR)</li>
+                            <li>Закодирует текстовые данные</li>
+                            <li>Приведет признаки к одному масштабу</li>
+                            <li>Обучит 10+ моделей</li>
+                            <li>Выберет лучшую по R²</li>
+                        </ul>
+                    </div>
+                    
+                    <!-- Кнопка запуска -->
+                <button type="button" class="btn btn-success w-100 btn-lg" id="startAutoML">
+                    <i class="fas fa-magic"></i>
+                    <span id="btnText">Запустить автоматическое обучение</span>
+                </button>
+                </form>
+            </div>
+        </div>
+        
+        <!-- Информация о датасете -->
+        <div class="card shadow">
+            <div class="card-header bg-info text-white">
+                <h6 class="mb-0"><i class="fas fa-info-circle"></i> О датасете</h6>
+            </div>
+            <div class="card-body small">
+                <p class="mb-1"><strong>Строк:</strong> {{ dataset.rows_count }}</p>
+                <p class="mb-1"><strong>Колонок:</strong> {{ all_columns|length }}</p>
+                <p class="mb-1"><strong>Числовых:</strong> {{ numeric_columns|length }}</p>
+                <p class="mb-0"><strong>Текстовых:</strong> {{ all_columns|length - numeric_columns|length }}</p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Результаты -->
+    <div class="col-md-8">
+        <!-- Прогресс -->
+        <div id="progressArea" style="display: none;">
+            <div class="card shadow mb-4">
+                <div class="card-body text-center py-5">
+                    <div class="spinner-border text-success mb-3" style="width: 5rem; height: 5rem;"></div>
+                    <h4>Идет автоматическое обучение...</h4>
+                    <div id="progressSteps" class="text-muted mt-3"></div>
+                    
+                    <!-- Прогресс-бар -->
+                    <div class="progress mt-3" style="height: 20px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" 
+                             id="progressBar" style="width: 0%"></div>
+                    </div>
+                    <small class="text-muted mt-1" id="progressText">Подготовка...</small>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Отчет о подготовке данных -->
+        <div id="prepReportArea" style="display: none;">
+            <div class="card shadow mb-4">
+                <div class="card-header bg-info text-white">
+                    <h5 class="mb-0"><i class="fas fa-clipboard-check"></i> Отчет о подготовке данных</h5>
+                </div>
+                <div class="card-body">
+                    <div id="prepReportContent"></div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Сравнение моделей -->
+        <div id="comparisonArea" style="display: none;">
+            <div class="card shadow mb-4">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="fas fa-table"></i> Сравнение моделей</h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive" id="comparisonTable"></div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Лучшая модель -->
+        <div id="bestModelArea" style="display: none;">
+            <div class="card shadow mb-4 border-success">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0"><i class="fas fa-trophy"></i> Лучшая модель</h5>
+                </div>
+                <div class="card-body">
+                    <div id="bestModelContent"></div>
+                </div>
+                <div class="card-footer">
+                    <a id="viewModelLink" href="#" class="btn btn-success">
+                        <i class="fas fa-eye"></i> Использовать эту модель
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+console.log('Auto-train page script starting...');
+
+// Шаги выполнения для анимации
+var steps = [
+    { text: 'Загрузка данных...', percent: 5 },
+    { text: 'Удаление дубликатов...', percent: 15 },
+    { text: 'Обработка пропущенных значений...', percent: 25 },
+    { text: 'Удаление выбросов...', percent: 35 },
+    { text: 'Кодирование категориальных признаков...', percent: 45 },
+    { text: 'Масштабирование признаков...', percent: 55 },
+    { text: 'Разделение на train/test...', percent: 60 },
+    { text: 'Обучение моделей...', percent: 70 },
+    { text: 'Сравнение результатов...', percent: 85 },
+    { text: 'Выбор лучшей модели...', percent: 95 },
+    { text: 'Сохранение результатов...', percent: 100 }
+];
+
+var stepIndex = 0;
+var progressInterval;
+
+function startAutoML() {
+    console.log('startAutoML() called');
+
+    var target = $('#target').val();
+    console.log('Target:', target);
+
+    if (!target) {
+        alert('Пожалуйста, выберите целевую переменную!');
+        $('#target').focus();
+        return;
+    }
+
+    // Собираем признаки
+    var features = [];
+    $('.feature-checkbox:checked').each(function() {
+        features.push($(this).val());
+    });
+    console.log('Features:', features.length, 'selected');
+
+    var testSize = parseFloat($('#testSize').val());
+    console.log('Test size:', testSize);
+
+    // Показываем прогресс, скрываем результаты
+    $('#progressArea').show();
+    $('#prepReportArea').hide();
+    $('#comparisonArea').hide();
+    $('#bestModelArea').hide();
+
+    $('#startAutoML').prop('disabled', true);
+    $('#btnText').text('Обучение...');
+    $('#progressSteps').empty();
+    $('#progressBar').css('width', '0%');
+
+    // Запускаем анимацию
+    stepIndex = 0;
+    updateProgress();
+    progressInterval = setInterval(updateProgress, 2000);
+
+    // Данные для отправки
+    var requestData = {
+        target: target,
+        features: features,
+        test_size: testSize
+    };
+    console.log('Request data:', JSON.stringify(requestData));
+
+    // AJAX запрос
+    $.ajax({
+        url: '/analysis/{{ dataset.id }}/auto-train',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(requestData),
+        timeout: 300000,
+        success: function(response) {
+            console.log('AJAX success:', response);
+            clearInterval(progressInterval);
+            $('#progressBar').css('width', '100%').removeClass('progress-bar-animated');
+            $('#progressText').text('Готово!');
+
+            setTimeout(function() {
+                $('#progressArea').hide();
+                displayResults(response);
+                $('#startAutoML').prop('disabled', false);
+                $('#btnText').text('Запустить автоматическое обучение');
+            }, 800);
+        },
+        error: function(xhr, status, error) {
+            console.error('AJAX error:', status, error, xhr.responseText);
+            clearInterval(progressInterval);
+            $('#progressArea').hide();
+            $('#startAutoML').prop('disabled', false);
+            $('#btnText').text('Запустить автоматическое обучение');
+
+            var msg = 'Ошибка при обучении. ';
+            try {
+                var resp = JSON.parse(xhr.responseText);
+                msg += resp.detail || '';
+            } catch(e) {
+                msg += 'Проверьте консоль сервера (F12 → Network).';
+            }
+
+            alert('Ошибка: ' + msg);
+            showToast('Ошибка: ' + msg, 'danger');
+        }
+    });
+}
+
+function updateProgress() {
+    if (stepIndex < steps.length) {
+        var step = steps[stepIndex];
+        $('#progressBar').css('width', step.percent + '%');
+        $('#progressText').text(step.text);
+        stepIndex++;
+    }
+}
+
+function displayResults(response) {
+    console.log('displayResults() called');
+
+    if (!response) {
+        alert('Пустой ответ от сервера');
+        return;
+    }
+
+    // Отчет о подготовке
+    if (response.preprocessing_report) {
+        var report = response.preprocessing_report;
+        var html = '<div class="row text-center mb-3">';
+
+        html += '<div class="col-md-4"><div class="card bg-light"><div class="card-body">';
+        html += '<h3 class="text-primary">' + (report.original_shape ? report.original_shape[0] : '?') + '</h3>';
+        html += '<small>Исходное кол-во строк</small>';
+        html += '</div></div></div>';
+
+        html += '<div class="col-md-4"><div class="card bg-light"><div class="card-body">';
+        html += '<h3 class="text-warning">' + (report.rows_removed || 0) + '</h3>';
+        html += '<small>Удалено строк</small>';
+        html += '</div></div></div>';
+
+        html += '<div class="col-md-4"><div class="card bg-light"><div class="card-body">';
+        html += '<h3 class="text-success">' + (report.rows_remaining || 0) + '</h3>';
+        html += '<small>Осталось строк</small>';
+        html += '</div></div></div>';
+
+        html += '</div>';
+
+        if (report.steps && report.steps.length > 0) {
+            html += '<hr><h6>Выполненные шаги:</h6>';
+            report.steps.forEach(function(step) {
+                html += '<div class="small mb-1">✓ <strong>' + step.step + '</strong>: ' + step.description + '</div>';
+            });
+        }
+
+        $('#prepReportContent').html(html);
+        $('#prepReportArea').show();
+    }
+
+    // Сравнительная таблица
+    if (response.comparison_table) {
+        $('#comparisonTable').html(response.comparison_table);
+        $('#comparisonArea').show();
+    }
+
+    // Лучшая модель
+    if (response.best_model) {
+        var best = response.best_model;
+        var m = best.metrics || {};
+        var html = '<div class="row text-center mb-3">';
+
+        html += '<div class="col-md-4">';
+        html += '<h3 class="text-success">' + ((m.r2 || 0) * 100).toFixed(2) + '%</h3>';
+        html += '<small>R² Score</small></div>';
+
+        html += '<div class="col-md-4">';
+        html += '<h5 class="text-info">' + (best.name || 'Модель') + '</h5>';
+        html += '<small>' + (best.type || '') + '</small></div>';
+
+        html += '<div class="col-md-4">';
+        html += '<h5>' + Number(m.rmse || 0).toFixed(4) + '</h5>';
+        html += '<small>RMSE</small></div>';
+
+        html += '</div>';
+
+        $('#bestModelContent').html(html);
+        if (response.model_id) {
+            $('#viewModelLink').attr('href', '/analysis/models/' + response.model_id);
+        }
+        $('#bestModelArea').show();
+    }
+
+    // Прокрутка
+    $('html, body').animate({ scrollTop: $('#prepReportArea').offset().top - 100 }, 500);
+
+    if (response.message) {
+        showToast(response.message, 'success');
+    }
+}
+
+function showToast(message, type) {
+    var div = document.createElement('div');
+    div.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999;min-width:300px;';
+    div.className = 'alert alert-' + (type || 'info') + ' alert-dismissible fade show shadow';
+    div.innerHTML = message + '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+    document.body.appendChild(div);
+    setTimeout(function() { div.remove(); }, 5000);
+}
+
+// Привязка обработчиков после загрузки страницы
+$(document).ready(function() {
+    console.log('Document ready, binding handlers');
+
+    // Обработчик кнопки
+    $('#startAutoML').on('click', function() {
+        console.log('Button clicked via jQuery');
+        startAutoML();
+    });
+
+    // При изменении target - убираем его из features
+    $('#target').on('change', function() {
+        var target = $(this).val();
+        if (target) {
+            $('.feature-checkbox[value="' + target + '"]').prop('checked', false);
+        }
+    });
+
+    console.log('Handlers bound, ready to use');
+});
+
+console.log('Script loaded');
+</script>
+{% endblock %}

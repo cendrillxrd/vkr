@@ -1,0 +1,409 @@
+{% extends "base.html" %}
+
+{% block title %}Сделать предсказание - {{ model.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-bullseye"></i> Предсказание: {{ model.name }}
+    </h2>
+    <div class="btn-group">
+        <a href="/analysis/models/{{ model.id }}" class="btn btn-secondary">
+            <i class="fas fa-eye"></i> Детали модели
+        </a>
+        <a href="/analysis/{{ model.dataset_id }}/models" class="btn btn-info">
+            <i class="fas fa-list"></i> Все модели
+        </a>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Input Form -->
+    <div class="col-md-5">
+        <div class="card shadow mb-4">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0"><i class="fas fa-edit"></i> Входные значения</h5>
+            </div>
+            <div class="card-body">
+                <form id="predictForm">
+                    {% for feature in model.feature_columns %}
+                    <div class="mb-3">
+                        <label for="input_{{ loop.index }}" class="form-label">
+                            <strong>{{ feature }}</strong>
+                        </label>
+                        <input type="number"
+                               class="form-control feature-input"
+                               id="input_{{ loop.index }}"
+                               name="{{ feature }}"
+                               step="any"
+                               placeholder="Введите {{ feature }}..."
+                               required>
+                        <small class="text-muted">Признак для предсказания</small>
+                    </div>
+                    {% endfor %}
+
+                    <button type="button" class="btn btn-success w-100 btn-lg" onclick="makeSinglePrediction()">
+                        <i class="fas fa-bullseye"></i> Предсказать одно значение
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Batch Prediction -->
+        <div class="card shadow">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="mb-0"><i class="fas fa-upload"></i> Пакетное предсказание</h5>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small">Загрузите CSV файл с теми же признаками для пакетных предсказаний.</p>
+                <form id="batchPredictForm" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <input type="file" class="form-control" id="batchFile" accept=".csv" required>
+                    </div>
+                    <button type="button" class="btn btn-warning w-100" onclick="makeBatchPrediction()">
+                        <i class="fas fa-upload"></i> Пакетное предсказание
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Results -->
+    <div class="col-md-7">
+        <!-- Single Prediction Result -->
+        <div class="card shadow mb-4" id="singleResultCard" style="display: none;">
+            <div class="card-header bg-success text-white">
+                <h5 class="mb-0"><i class="fas fa-check-circle"></i> Результат предсказания</h5>
+            </div>
+            <div class="card-body text-center py-4">
+                <h2 class="display-4 text-primary mb-3" id="predictedValue">--</h2>
+                <p class="text-muted">Предсказанное значение {{ model.target_column }}</p>
+
+                <div class="table-responsive mt-4">
+                    <table class="table table-sm table-bordered">
+                        <thead>
+                            <tr>
+                                <th>Признак</th>
+                                <th>Введенное значение</th>
+                            </tr>
+                        </thead>
+                        <tbody id="inputValuesTable"></tbody>
+                    </table>
+                </div>
+
+                <button class="btn btn-outline-primary mt-3" onclick="savePrediction()">
+                    <i class="fas fa-save"></i> Сохранить предсказание
+                </button>
+            </div>
+        </div>
+
+        <!-- Batch Prediction Results -->
+        <div class="card shadow mb-4" id="batchResultCard" style="display: none;">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="mb-0"><i class="fas fa-table"></i> Результаты пакетного предсказания</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                    <table class="table table-sm table-striped mb-0" id="batchResultsTable">
+                        <thead id="batchResultsHead"></thead>
+                        <tbody id="batchResultsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer">
+                <button class="btn btn-sm btn-outline-success" onclick="downloadBatchResults()">
+                    <i class="fas fa-download"></i> Скачать CSV
+                </button>
+                <span class="ms-3 text-muted small" id="batchCount"></span>
+            </div>
+        </div>
+
+        <!-- Prediction History -->
+        <div class="card shadow" id="historyCard">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="fas fa-history"></i> История предсказаний</h5>
+            </div>
+            <div class="card-body">
+                <div id="predictionHistory">
+                    <p class="text-muted text-center">Пока нет предсказаний. Сделайте предсказание, чтобы увидеть историю.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Predict Modal -->
+<div class="modal fade" id="quickPredictModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title"><i class="fas fa-flash"></i> Быстрое предсказание</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Предсказать <strong>{{ model.target_column }}</strong> используя средние значения из датасета.</p>
+                <button class="btn btn-primary w-100" onclick="quickPredict()">
+                    <i class="fas fa-play"></i> Предсказать со средними значениями
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+var lastPrediction = null;
+var batchResults = null;
+
+// Сделать одиночное предсказание
+function makeSinglePrediction() {
+    var inputData = {};
+    var valid = true;
+
+    $('.feature-input').each(function() {
+        var name = $(this).attr('name');
+        var value = $(this).val();
+
+        if (!value || value.trim() === '') {
+            valid = false;
+            $(this).addClass('is-invalid');
+        } else {
+            $(this).removeClass('is-invalid');
+            inputData[name] = parseFloat(value);
+        }
+    });
+
+    if (!valid) {
+        showToast('Пожалуйста, заполните все значения признаков', 'warning');
+        return;
+    }
+
+    console.log('Предсказание с:', inputData);
+
+    $.ajax({
+        url: '/analysis/models/{{ model.id }}/predict',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ data: inputData }),
+        success: function(response) {
+            console.log('Предсказание:', response);
+
+            lastPrediction = {
+                input: inputData,
+                prediction: response.prediction,
+                timestamp: new Date()
+            };
+
+            // Показать результат
+            $('#predictedValue').text(Number(response.prediction).toFixed(4));
+            $('#singleResultCard').show();
+
+            // Показать введенные значения
+            var inputRows = '';
+            for (var key in inputData) {
+                inputRows += '<tr><td>' + key + '</td><td>' + inputData[key] + '</td></tr>';
+            }
+            $('#inputValuesTable').html(inputRows);
+
+            // Добавить в историю
+            addToHistory(lastPrediction);
+
+            // Прокрутить к результату
+            $('html, body').animate({
+                scrollTop: $('#singleResultCard').offset().top - 100
+            }, 300);
+
+            showToast('Предсказание: ' + Number(response.prediction).toFixed(4), 'success');
+        },
+        error: function(xhr) {
+            var msg = 'Ошибка предсказания';
+            try { msg = JSON.parse(xhr.responseText).detail || msg; } catch(e) {}
+            showToast('Ошибка: ' + msg, 'danger');
+        }
+    });
+}
+
+// Сохранить предсказание в историю
+function savePrediction() {
+    if (!lastPrediction) return;
+
+    // В реальном приложении здесь было бы сохранение в БД через API
+    addToHistory(lastPrediction);
+    showToast('Предсказание сохранено в историю', 'success');
+}
+
+// Добавить в локальную историю
+function addToHistory(prediction) {
+    var historyDiv = $('#predictionHistory');
+
+    if (historyDiv.find('.text-muted').length > 0) {
+        historyDiv.empty();
+    }
+
+    var timeStr = prediction.timestamp.toLocaleString();
+    var card = `
+        <div class="card mb-2">
+            <div class="card-body py-2">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <strong class="text-success">${Number(prediction.prediction).toFixed(4)}</strong>
+                        <small class="text-muted ms-3">${timeStr}</small>
+                    </div>
+                    <button class="btn btn-sm btn-outline-secondary" onclick="this.closest('.card').remove()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <small class="text-muted">
+                    ${Object.entries(prediction.input).map(function(e) { return e[0] + '=' + e[1]; }).join(', ')}
+                </small>
+            </div>
+        </div>
+    `;
+
+    historyDiv.prepend(card);
+}
+
+// Быстрое предсказание со средними значениями
+function quickPredict() {
+    // Используем средние значения (можно предварительно вычислить на сервере)
+    var avgValues = {};
+    {% for feature in model.feature_columns %}
+    avgValues['{{ feature }}'] = 0; // Будет заменено на реальные средние
+    {% endfor %}
+
+    $.ajax({
+        url: '/analysis/models/{{ model.id }}/predict',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ data: avgValues }),
+        success: function(response) {
+            lastPrediction = {
+                input: avgValues,
+                prediction: response.prediction,
+                timestamp: new Date()
+            };
+
+            $('#predictedValue').text(Number(response.prediction).toFixed(4));
+            $('#singleResultCard').show();
+
+            var inputRows = '';
+            for (var key in avgValues) {
+                inputRows += '<tr><td>' + key + '</td><td>' + avgValues[key] + '</td></tr>';
+            }
+            $('#inputValuesTable').html(inputRows);
+            addToHistory(lastPrediction);
+
+            bootstrap.Modal.getInstance(document.getElementById('quickPredictModal')).hide();
+            showToast('Быстрое предсказание: ' + Number(response.prediction).toFixed(4), 'info');
+        },
+        error: function(xhr) {
+            showToast('Ошибка предсказания', 'danger');
+        }
+    });
+}
+
+// Пакетное предсказание
+function makeBatchPrediction() {
+    var fileInput = document.getElementById('batchFile');
+    var file = fileInput.files[0];
+
+    if (!file) {
+        showToast('Пожалуйста, выберите CSV файл', 'warning');
+        return;
+    }
+
+    var formData = new FormData();
+    formData.append('file', file);
+
+    showToast('Обработка пакетных предсказаний...', 'info');
+
+    $.ajax({
+        url: '/analysis/models/{{ model.id }}/batch-predict',
+        method: 'POST',
+        data: formData,
+        processData: false,
+        contentType: false,
+        success: function(response) {
+            console.log('Результаты пакета:', response);
+            batchResults = response;
+            displayBatchResults(response);
+            showToast('Пакетное предсказание завершено: ' + response.predictions.length + ' строк', 'success');
+        },
+        error: function(xhr) {
+            var msg = 'Ошибка пакетного предсказания';
+            try { msg = JSON.parse(xhr.responseText).detail || msg; } catch(e) {}
+            showToast('Ошибка: ' + msg, 'danger');
+        }
+    });
+}
+
+// Отобразить результаты пакетного предсказания
+function displayBatchResults(results) {
+    var head = $('#batchResultsHead');
+    var body = $('#batchResultsBody');
+
+    head.empty();
+    body.empty();
+
+    // Заголовок
+    var headerRow = '<tr>';
+    if (results.columns) {
+        results.columns.forEach(function(col) {
+            headerRow += '<th>' + col + '</th>';
+        });
+    }
+    headerRow += '<th class="bg-success text-white">Предсказанный {{ model.target_column }}</th>';
+    headerRow += '</tr>';
+    head.html(headerRow);
+
+    // Тело таблицы
+    if (results.predictions) {
+        results.predictions.forEach(function(pred) {
+            var row = '<tr>';
+            if (results.columns) {
+                results.columns.forEach(function(col) {
+                    row += '<td>' + (pred.input[col] !== undefined ? pred.input[col] : '') + '</td>';
+                });
+            }
+            row += '<td class="bg-light"><strong>' + Number(pred.prediction).toFixed(4) + '</strong></td>';
+            row += '</tr>';
+            body.append(row);
+        });
+    }
+
+    $('#batchCount').text(results.predictions.length + ' предсказаний');
+    $('#batchResultCard').show();
+
+    $('html, body').animate({
+        scrollTop: $('#batchResultCard').offset().top - 100
+    }, 300);
+}
+
+// Скачать результаты пакетного предсказания
+function downloadBatchResults() {
+    if (!batchResults || !batchResults.predictions) return;
+
+    var csv = 'Предсказание\n';
+    batchResults.predictions.forEach(function(pred) {
+        csv += Number(pred.prediction).toFixed(4) + '\n';
+    });
+    
+    var blob = new Blob([csv], { type: 'text/csv' });
+    var url = window.URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'predictions.csv';
+    a.click();
+}
+
+function showToast(message, type) {
+    var div = document.createElement('div');
+    div.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999;min-width:300px;';
+    div.className = 'alert alert-' + (type || 'info') + ' alert-dismissible fade show shadow';
+    div.innerHTML = message + '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+    document.body.appendChild(div);
+    setTimeout(function() { div.remove(); }, 4000);
+}
+</script>
+{% endblock %}

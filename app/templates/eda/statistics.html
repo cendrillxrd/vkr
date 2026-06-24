@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+
+{% block title %}Statistics - {{ dataset.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-calculator"></i> Statistical Analysis: {{ dataset.name }}
+    </h2>
+    <div class="btn-group">
+        <a href="/datasets/{{ dataset.id }}/view" class="btn btn-secondary">
+            <i class="fas fa-table"></i> Data View
+        </a>
+        <a href="/eda/{{ dataset.id }}/overview" class="btn btn-info">
+            <i class="fas fa-chart-pie"></i> Overview
+        </a>
+        <a href="/eda/{{ dataset.id }}/visualization" class="btn btn-success">
+            <i class="fas fa-chart-line"></i> Visualizations
+        </a>
+    </div>
+</div>
+
+{% if statistics %}
+<!-- Descriptive Statistics -->
+<div class="card mb-4">
+    <div class="card-header bg-primary text-white">
+        <h5 class="mb-0">
+            <i class="fas fa-table"></i> Descriptive Statistics
+        </h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-striped table-hover" id="statsTable">
+                <thead>
+                    <tr>
+                        <th>Metric</th>
+                        {% for col in numeric_columns %}
+                        <th>{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if statistics.get('numeric_stats') %}
+                        {% for metric, values in statistics.numeric_stats.items() %}
+                        <tr>
+                            <td><strong>{{ metric }}</strong></td>
+                            {% for col in numeric_columns %}
+                            <td>{{ "%.4f"|format(values[col]) if col in values else '-' }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    {% endif %}
+                    
+                    {% if statistics.get('skewness') %}
+                    <tr>
+                        <td><strong>Skewness</strong></td>
+                        {% for col in numeric_columns %}
+                        <td>
+                            {% set skew = statistics.skewness.get(col, 0) %}
+                            <span class="text-{{ 'danger' if skew|abs > 1 
+                                                  else 'warning' if skew|abs > 0.5 
+                                                  else 'success' }}">
+                                {{ "%.3f"|format(skew) }}
+                            </span>
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    {% endif %}
+                    
+                    {% if statistics.get('kurtosis') %}
+                    <tr>
+                        <td><strong>Kurtosis</strong></td>
+                        {% for col in numeric_columns %}
+                        <td>
+                            {% set kurt = statistics.kurtosis.get(col, 0) %}
+                            <span class="text-{{ 'danger' if kurt|abs > 3 
+                                                  else 'warning' if kurt|abs > 1 
+                                                  else 'success' }}">
+                                {{ "%.3f"|format(kurt) }}
+                            </span>
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Correlation Matrix -->
+{% if correlations %}
+<div class="card mb-4">
+    <div class="card-header bg-success text-white">
+        <h5 class="mb-0">
+            <i class="fas fa-project-diagram"></i> Correlation Matrix
+        </h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered">
+                <thead>
+                    <tr>
+                        <th></th>
+                        {% for col in numeric_columns %}
+                        <th>{{ col[:10] }}{% if col|length > 10 %}...{% endif %}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for col1 in numeric_columns %}
+                    <tr>
+                        <td><strong>{{ col1[:10] }}{% if col1|length > 10 %}...{% endif %}</strong></td>
+                        {% for col2 in numeric_columns %}
+                        <td style="background-color: {{ 'rgba(54, 162, 235, ' ~ (correlations[col1][col2]|abs) ~ ')' }}">
+                            {{ "%.3f"|format(correlations[col1][col2]) }}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Top Correlations -->
+{% if top_correlations %}
+<div class="card">
+    <div class="card-header bg-info text-white">
+        <h5 class="mb-0">
+            <i class="fas fa-star"></i> Top Correlations
+        </h5>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            {% for corr in top_correlations[:10] %}
+            <div class="col-md-6 mb-3">
+                <div class="d-flex align-items-center">
+                    <div class="me-3">
+                        <span class="badge bg-{{ 'success' if corr.correlation > 0.7 
+                                              else 'warning' if corr.correlation > 0.3 
+                                              else 'secondary' }} p-2">
+                            {{ "%.3f"|format(corr.correlation) }}
+                        </span>
+                    </div>
+                    <div>
+                        <small class="text-muted">
+                            {{ corr.feature1 }} ↔ {{ corr.feature2 }}
+                        </small>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar bg-{{ 'success' if corr.correlation > 0.7 
+                                                          else 'info' if corr.correlation > 0.3 
+                                                          else 'secondary' }}" 
+                                 role="progressbar" 
+                                 style="width: {{ (corr.abs_correlation * 100)|round }}%">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% else %}
+<div class="alert alert-info">
+    <i class="fas fa-info-circle"></i> No numeric columns found for statistical analysis.
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function() {
+    // Инициализация DataTable для таблицы статистик
+    $('#statsTable').DataTable({
+        pageLength: 25,
+        responsive: true,
+        dom: 'Bfrtip',
+        buttons: [
+            'copy', 'csv', 'excel'
+        ]
+    });
+});
+</script>
+{% endblock %}

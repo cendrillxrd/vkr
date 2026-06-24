@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+
+{% block title %}EDA Обзор - {{ dataset.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-chart-pie"></i> EDA Обзор: {{ dataset.name }}
+    </h2>
+    <div class="btn-group">
+        <a href="/datasets/{{ dataset.id }}/view" class="btn btn-secondary">
+            <i class="fas fa-table"></i> Просмотр данных
+        </a>
+        <a href="/eda/{{ dataset.id }}/visualization" class="btn btn-success">
+            <i class="fas fa-chart-line"></i> Визуализации
+        </a>
+        <a href="/eda/{{ dataset.id }}/statistics" class="btn btn-info">
+            <i class="fas fa-calculator"></i> Статистика
+        </a>
+        <a href="/eda/{{ dataset.id }}/missing-values" class="btn btn-warning">
+            <i class="fas fa-exclamation-triangle"></i> Пропуски
+        </a>
+    </div>
+</div>
+
+<!-- Quick Stats -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+            <h3>{{ data_info.shape.rows }}</h3>
+            <p>Всего строк</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+            <h3>{{ data_info.shape.columns }}</h3>
+            <p>Всего столбцов</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+            <h3>{{ numeric_columns|length }}</h3>
+            <p>Числовых признаков</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">
+            <h3>{{ categorical_columns|length }}</h3>
+            <p>Категориальных признаков</p>
+        </div>
+    </div>
+</div>
+
+<!-- Missing Values Overview -->
+{% if data_info.missing_data.total > 0 %}
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-warning text-white">
+                <h5 class="mb-0"><i class="fas fa-exclamation-triangle"></i> Сводка по пропускам</h5>
+            </div>
+            <div class="card-body">
+                <div class="text-center mb-3">
+                    <h2>{{ data_info.missing_data.total }}</h2>
+                    <p class="text-muted">Всего пропусков ({{ "%.2f"|format(data_info.missing_data.percentage) }}%)</p>
+                </div>
+
+                {% if data_info.missing_data.total > 0 %}
+                <div class="progress" style="height: 30px;">
+                    <div class="progress-bar bg-warning" role="progressbar"
+                         style="width: {{ data_info.missing_data.percentage }}%">
+                        {{ "%.1f"|format(data_info.missing_data.percentage) }}%
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header bg-info text-white">
+                <h5 class="mb-0"><i class="fas fa-copy"></i> Дубликаты</h5>
+            </div>
+            <div class="card-body">
+                <div class="text-center mb-3">
+                    <h2>{{ data_info.duplicates.count }}</h2>
+                    <p class="text-muted">Дублирующихся строк ({{ "%.2f"|format(data_info.duplicates.percentage) }}%)</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Outliers Information -->
+{% if total_outliers > 0 %}
+<div class="card mb-4">
+    <div class="card-header bg-danger text-white">
+        <h5 class="mb-0"><i class="fas fa-exclamation-circle"></i> Обнаружены выбросы</h5>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            <strong>{{ total_outliers }}</strong> выбросов обнаружено во всех числовых столбцах.
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead>
+                    <tr>
+                        <th>Столбец</th>
+                        <th>Количество выбросов</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for column, indices in outliers.items() %}
+                        {% if indices|length > 0 %}
+                        <tr>
+                            <td><strong>{{ column }}</strong></td>
+                            <td>
+                                <span class="badge bg-warning text-dark">
+                                    {{ indices|length }}
+                                </span>
+                            </td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-danger"
+                                        onclick="removeOutliers('{{ column }}')">
+                                    <i class="fas fa-trash"></i> Удалить
+                                </button>
+                            </td>
+                        </tr>
+                        {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Column Details -->
+<div class="card mb-4">
+    <div class="card-header bg-primary text-white">
+        <h5 class="mb-0"><i class="fas fa-columns"></i> Детали столбцов</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Столбец</th>
+                        <th>Тип</th>
+                        <th>Пропуски</th>
+                        <th>Уникальных значений</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for col_name, col_info in data_info.get('columns', {}).items() %}
+                    <tr>
+                        <td><strong>{{ col_name }}</strong></td>
+                        <td>
+                            <span class="badge bg-{{ 'primary' if col_info.get('type') == 'numeric'
+                                                else 'success' if col_info.get('type') == 'categorical'
+                                                else 'info' }}">
+                                {{ col_info.get('type', col_info.get('dtype', 'unknown')) }}
+                            </span>
+                        </td>
+                        <td>
+                            {% set missing_pct = col_info.get('missing_percentage', 0) %}
+                            <div class="progress" style="height: 20px;">
+                                <div class="progress-bar bg-{{ 'danger' if missing_pct > 20
+                                                              else 'warning' if missing_pct > 5
+                                                              else 'success' }}"
+                                     role="progressbar"
+                                     style="width: {{ missing_pct }}%">
+                                    {{ "%.1f"|format(missing_pct) }}%
+                                </div>
+                            </div>
+                        </td>
+                        <td>{{ col_info.get('unique_values', 'N/A') }}</td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-primary"
+                                        onclick="showColumnStats('{{ col_name }}')">
+                                    <i class="fas fa-chart-bar"></i>
+                                </button>
+                                {% if col_info.get('type') == 'numeric' %}
+                                <button class="btn btn-outline-success"
+                                        onclick="quickPlot('{{ col_name }}', 'histogram')">
+                                    <i class="fas fa-chart-area"></i>
+                                </button>
+                                <button class="btn btn-outline-info"
+                                        onclick="quickPlot('{{ col_name }}', 'boxplot')">
+                                    <i class="fas fa-box"></i>
+                                </button>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Statistical Summary -->
+<div class="card mb-4">
+    <div class="card-header bg-success text-white">
+        <h5 class="mb-0"><i class="fas fa-calculator"></i> Статистическая сводка (числовые столбцы)</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-sm table-striped">
+                <thead>
+                    <tr>
+                        <th>Метрика</th>
+                        {% for col in numeric_columns[:10] %}
+                        <th>{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if statistics.get('numeric_stats') %}
+                        {% for metric in ['count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max'] %}
+                            {% if metric in statistics.numeric_stats %}
+                            <tr>
+                                <td><strong>{{ metric }}</strong></td>
+                                {% for col in numeric_columns[:10] %}
+                                <td>
+                                    {% if col in statistics.numeric_stats[metric] %}
+                                        {{ "%.4f"|format(statistics.numeric_stats[metric][col]) }}
+                                    {% else %}
+                                        -
+                                    {% endif %}
+                                </td>
+                                {% endfor %}
+                            </tr>
+                            {% endif %}
+                        {% endfor %}
+
+                        {% if statistics.get('skewness') %}
+                        <tr>
+                            <td><strong>Асимметрия</strong></td>
+                            {% for col in numeric_columns[:10] %}
+                            <td>{{ "%.4f"|format(statistics.skewness[col]) if col in statistics.skewness else '-' }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endif %}
+
+                        {% if statistics.get('kurtosis') %}
+                        <tr>
+                            <td><strong>Эксцесс</strong></td>
+                            {% for col in numeric_columns[:10] %}
+                            <td>{{ "%.4f"|format(statistics.kurtosis[col]) if col in statistics.kurtosis else '-' }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endif %}
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function removeOutliers(column) {
+    if (confirm(`Вы уверены, что хотите удалить выбросы из столбца '${column}'?`)) {
+        $.ajax({
+            url: '/eda/{{ dataset.id }}/remove-outliers',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                columns: [column],
+                method: 'iqr',
+                threshold: 1.5
+            }),
+            success: function(response) {
+                alert(response.message);
+                location.reload();
+            },
+            error: function(xhr) {
+                alert('Ошибка при удалении выбросов: ' + xhr.responseText);
+            }
+        });
+    }
+}
+
+function showColumnStats(column) {
+    window.location.href = `/eda/{{ dataset.id }}/statistics?column=${column}`;
+}
+
+function quickPlot(column, type) {
+    window.location.href = `/eda/{{ dataset.id }}/visualization?column=${column}&type=${type}`;
+}
+</script>
+{% endblock %}

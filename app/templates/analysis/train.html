@@ -1,0 +1,752 @@
+{% extends "base.html" %}
+
+{% block title %}Обучение модели - {{ dataset.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-brain"></i> Обучение регрессионной модели: {{ dataset.name }}
+    </h2>
+    <div class="btn-group">
+        <a href="/datasets/{{ dataset.id }}/view" class="btn btn-secondary">
+            <i class="fas fa-table"></i> Просмотр данных
+        </a>
+        <a href="/eda/{{ dataset.id }}/overview" class="btn btn-info">
+            <i class="fas fa-chart-pie"></i> EDA Обзор
+        </a>
+        <a href="/eda/{{ dataset.id }}/visualization" class="btn btn-success">
+            <i class="fas fa-chart-line"></i> Визуализации
+        </a>
+        <a href="/analysis/{{ dataset.id }}/models" class="btn btn-warning">
+            <i class="fas fa-list"></i> Сохраненные модели
+        </a>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Configuration Panel -->
+    <div class="col-md-4">
+        <div class="card mb-4 shadow">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0"><i class="fas fa-cogs"></i> Конфигурация модели</h5>
+            </div>
+            <div class="card-body">
+                <form id="trainForm" onsubmit="return false;">
+                    <!-- Model Name -->
+                    <div class="mb-3">
+                        <label for="modelName" class="form-label">Название модели</label>
+                        <input type="text" class="form-control" id="modelName" name="model_name"
+                               placeholder="Моя регрессионная модель" required>
+                    </div>
+
+                    <!-- Model Type -->
+                    <div class="mb-3">
+                        <label for="modelType" class="form-label">Тип модели</label>
+                        <select class="form-select" id="modelType" name="model_type" required>
+                            <option value="linear">Линейная регрессия</option>
+                            <option value="ridge">Гребневая регрессия (L2)</option>
+                            <option value="lasso">Лассо регрессия (L1)</option>
+                            <option value="polynomial">Полиномиальная регрессия</option>
+                        </select>
+                    </div>
+
+                    <!-- Target Variable -->
+                    <div class="mb-3">
+                        <label for="target" class="form-label">
+                            Целевая переменная <span class="text-danger">*</span>
+                            <small class="text-muted">(что предсказываем)</small>
+                        </label>
+                        <select class="form-select" id="target" name="target" required>
+                            <option value="">Выберите целевую переменную...</option>
+                            {% for col in all_columns %}
+                            <option value="{{ col }}" data-type="{{ column_types.get(col, 'text') }}">
+                                {{ col }}
+                                {% if column_types.get(col) == 'text' %}(текст){% endif %}
+                                {% if column_types.get(col) == 'boolean' %}(булево){% endif %}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle"></i>
+                            Показаны все столбцы. Для регрессии рекомендуется числовая целевая переменная.
+                        </small>
+                    </div>
+
+                    <!-- Feature Variables -->
+                    <div class="mb-4">
+                        <label class="form-label">
+                            Признаки <span class="text-danger">*</span>
+                            <small class="text-muted">(предикторы)</small>
+                        </label>
+
+                        <!-- Quick action buttons -->
+                        <div class="mb-2 btn-group btn-group-sm w-100">
+                            <button type="button" class="btn btn-outline-secondary" onclick="toggleAllFeatures()">
+                                <i class="fas fa-check-square"></i> Выбрать все
+                            </button>
+                            <button type="button" class="btn btn-outline-info" onclick="selectNumericFeatures()">
+                                <i class="fas fa-calculator"></i> Только числовые
+                            </button>
+                            <button type="button" class="btn btn-outline-warning" onclick="deselectTargetFromFeatures()">
+                                <i class="fas fa-unlink"></i> Убрать целевую
+                            </button>
+                        </div>
+
+                        <!-- Features list -->
+                        <div id="featureCheckboxes" style="max-height: 350px; overflow-y: auto; border: 1px solid #dee2e6; padding: 10px; border-radius: 5px; background: #fff;">
+                            {% for col in all_columns %}
+                            {% set col_type = column_types.get(col, 'text') %}
+                            <div class="form-check feature-item" data-column="{{ col }}" data-type="{{ col_type }}">
+                                <input class="form-check-input feature-checkbox" type="checkbox"
+                                       value="{{ col }}" id="feature_{{ loop.index }}"
+                                       data-type="{{ col_type }}">
+                                <label class="form-check-label" for="feature_{{ loop.index }}">
+                                    <strong>{{ col }}</strong>
+                                    {% if col_type == 'numeric' or col_type == 'integer' %}
+                                        <span class="badge bg-primary badge-sm">числовой</span>
+                                    {% elif col_type == 'boolean' %}
+                                        <span class="badge bg-info badge-sm">булево</span>
+                                    {% elif col_type == 'datetime' %}
+                                        <span class="badge bg-secondary badge-sm">дата</span>
+                                    {% else %}
+                                        <span class="badge bg-warning text-dark badge-sm">текст</span>
+                                        <i class="fas fa-exclamation-triangle text-warning small"
+                                           title="Текстовый столбец - будет автоматически закодирован. Для лучших результатов выполните кодирование вручную."></i>
+                                    {% endif %}
+                                </label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle"></i>
+                            Можно выбрать ЛЮБЫЕ столбцы в качестве признаков. Текстовые столбцы будут автоматически закодированы (Label кодирование).
+                            Для лучших результатов сначала выполните кодирование текстовых столбцов вручную.
+                        </small>
+                    </div>
+
+                    <!-- Test Size -->
+                    <div class="mb-3">
+                        <label class="form-label">
+                            Размер тестовой выборки: <strong><span id="testSizeLabel">20%</span></strong>
+                        </label>
+                        <input type="range" class="form-range" id="testSize" name="test_size"
+                               min="0.1" max="0.4" step="0.05" value="0.2"
+                               oninput="document.getElementById('testSizeLabel').textContent = Math.round(this.value * 100) + '%'">
+                        <div class="d-flex justify-content-between">
+                            <small class="text-muted">10%</small>
+                            <small class="text-muted">40%</small>
+                        </div>
+                    </div>
+
+                    <!-- Model-specific parameters -->
+                    <div id="modelParams" style="display: none;">
+                        <hr>
+                        <h6 class="text-muted">Параметры модели</h6>
+
+                        <div id="ridgeLassoParams" style="display: none;">
+                            <div class="mb-3">
+                                <label for="alpha" class="form-label">Alpha (сила регуляризации)</label>
+                                <input type="number" class="form-control" id="alpha" name="alpha"
+                                       value="1.0" step="0.1" min="0.0001">
+                                <small class="text-muted">Большие значения = более сильная регуляризация. Рекомендуется: 0.1 - 10.0</small>
+                            </div>
+                        </div>
+
+                        <div id="polynomialParams" style="display: none;">
+                            <div class="mb-3">
+                                <label for="degree" class="form-label">Степень полинома</label>
+                                <select class="form-select" id="degree" name="degree">
+                                    <option value="2">2 (квадратичная)</option>
+                                    <option value="3">3 (кубическая)</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                </select>
+                                <small class="text-muted">Более высокая степень = более сложная модель. Риск переобучения!</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Train Button -->
+                    <button type="button" class="btn btn-primary w-100 btn-lg" id="trainButton" onclick="handleTrainClick()">
+                        <i class="fas fa-play"></i> <span id="trainButtonText">Обучить модель</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Tips Card -->
+        <div class="card shadow mb-4">
+            <div class="card-header bg-info text-white">
+                <h6 class="mb-0"><i class="fas fa-lightbulb"></i> Советы для лучших моделей</h6>
+            </div>
+            <div class="card-body small">
+                <ul class="list-unstyled mb-0">
+                    <li class="mb-2">✓ Выбирайте признаки, коррелирующие с целевой переменной</li>
+                    <li class="mb-2">✓ Избегайте сильно коррелирующих признаков (мультиколлинеарность)</li>
+                    <li class="mb-2">✓ Начните с <strong>Линейной регрессии</strong> как базовой модели</li>
+                    <li class="mb-2">✓ Используйте <strong>Гребневую/Лассо регрессию</strong> для предотвращения переобучения</li>
+                    <li class="mb-2">✓ <strong>R² > 0.7</strong> обычно считается хорошим</li>
+                    <li class="mb-2">✓ Кодируйте текстовые столбцы перед обучением</li>
+                    <li class="mb-2">✓ Больше признаков ≠ лучше модель</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Dataset Info Card -->
+        <div class="card shadow">
+            <div class="card-header bg-secondary text-white">
+                <h6 class="mb-0"><i class="fas fa-database"></i> Информация о датасете</h6>
+            </div>
+            <div class="card-body small">
+                <p class="mb-1"><strong>Название:</strong> {{ dataset.name }}</p>
+                <p class="mb-1"><strong>Строк:</strong> {{ dataset.rows_count }}</p>
+                <p class="mb-1"><strong>Столбцов:</strong> {{ all_columns|length }}</p>
+                <p class="mb-1">
+                    <strong>Числовых:</strong>
+                    {% set num_count = 0 %}
+                    {% for col in all_columns %}
+                        {% if column_types.get(col) in ['numeric', 'integer'] %}
+                            {% set num_count = num_count + 1 %}
+                        {% endif %}
+                    {% endfor %}
+                    {{ num_count }}
+                </p>
+                <p class="mb-0">
+                    <strong>Текстовых/Категориальных:</strong> {{ all_columns|length - num_count }}
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Results Panel -->
+    <div class="col-md-8">
+        <!-- Training Progress -->
+        <div id="trainingProgress" style="display: none;">
+            <div class="card mb-4 shadow">
+                <div class="card-body text-center py-5">
+                    <div class="spinner-border text-primary mb-3" style="width: 5rem; height: 5rem;"></div>
+                    <h4>Обучение модели...</h4>
+                    <p class="text-muted">Это может занять некоторое время в зависимости от размера данных</p>
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 100%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Error Alert -->
+        <div id="errorAlert" style="display: none;">
+            <div class="alert alert-danger alert-dismissible fade show shadow" role="alert">
+                <i class="fas fa-exclamation-circle"></i>
+                <strong>Ошибка:</strong> <span id="errorMessage"></span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        </div>
+
+        <!-- Success Message -->
+        <div id="successAlert" style="display: none;">
+            <div class="alert alert-success alert-dismissible fade show shadow" role="alert">
+                <i class="fas fa-check-circle"></i>
+                <span id="successMessage"></span>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        </div>
+
+        <!-- Results Area -->
+        <div id="resultsArea" style="display: none;">
+            <!-- Metrics -->
+            <div class="card mb-4 shadow" id="metricsCard">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0"><i class="fas fa-chart-bar"></i> Производительность модели</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row" id="metricsContainer"></div>
+                </div>
+            </div>
+
+            <!-- Coefficients Table -->
+            <div class="card mb-4 shadow" id="coefficientsCard" style="display: none;">
+                <div class="card-header">
+                    <h5 class="mb-0"><i class="fas fa-list-ol"></i> Коэффициенты признаков</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped table-hover" id="coefficientsTable">
+                            <thead>
+                                <tr>
+                                    <th>Признак</th>
+                                    <th>Коэффициент</th>
+                                    <th>Влияние</th>
+                                    <th>Сила</th>
+                                </tr>
+                            </thead>
+                            <tbody id="coefficientsBody"></tbody>
+                        </table>
+                    </div>
+                    <small class="text-muted">Большие абсолютные значения = более сильное влияние на предсказание</small>
+                </div>
+            </div>
+
+            <!-- Model Saved Info -->
+            <div class="card mb-4 shadow" id="modelSavedCard" style="display: none;">
+                <div class="card-body text-center py-4">
+                    <i class="fas fa-check-circle fa-4x text-success mb-3"></i>
+                    <h4>Модель успешно сохранена!</h4>
+                    <p class="text-muted" id="modelSavedMessage"></p>
+                    <div id="modelLink" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ========== ТИПЫ КОЛОНОК ==========
+var COLUMN_TYPES = {{ column_types | tojson | safe }};
+console.log('Типы столбцов:', COLUMN_TYPES);
+
+// ========== ИЗМЕНЕНИЕ ТИПА МОДЕЛИ ==========
+$('#modelType').on('change', function() {
+    var modelType = $(this).val();
+    var modelParams = $('#modelParams');
+    var ridgeLasso = $('#ridgeLassoParams');
+    var poly = $('#polynomialParams');
+
+    if (modelType === 'ridge' || modelType === 'lasso') {
+        modelParams.slideDown();
+        ridgeLasso.slideDown();
+        poly.slideUp();
+    } else if (modelType === 'polynomial') {
+        modelParams.slideDown();
+        ridgeLasso.slideUp();
+        poly.slideDown();
+    } else {
+        modelParams.slideUp();
+    }
+});
+
+// ========== ВЫБОР ПРИЗНАКОВ ==========
+
+// Выбрать все признаки
+function toggleAllFeatures() {
+    var checkboxes = $('.feature-checkbox');
+    var allChecked = checkboxes.length === checkboxes.filter(':checked').length;
+    checkboxes.prop('checked', !allChecked);
+    showToast(allChecked ? 'Все признаки сняты' : 'Все признаки выбраны', 'info');
+}
+
+// Выбрать только числовые признаки
+function selectNumericFeatures() {
+    var count = 0;
+    $('.feature-checkbox').each(function() {
+        var type = $(this).data('type');
+        if (type === 'numeric' || type === 'integer') {
+            $(this).prop('checked', true);
+            count++;
+        } else {
+            $(this).prop('checked', false);
+        }
+    });
+    showToast('Выбрано ' + count + ' числовых признаков', 'info');
+}
+
+// Убрать целевую переменную из признаков
+function deselectTargetFromFeatures() {
+    var target = $('#target').val();
+    if (target) {
+        $('.feature-checkbox[value="' + target + '"]').prop('checked', false);
+        showToast('Целевая переменная "' + target + '" убрана из признаков', 'info');
+    } else {
+        showToast('Сначала выберите целевую переменную', 'warning');
+    }
+}
+
+// При изменении целевой переменной, убираем её из признаков
+$('#target').on('change', function() {
+    var target = $(this).val();
+    if (target) {
+        $('.feature-checkbox[value="' + target + '"]').prop('checked', false);
+        // Подсвечиваем целевую переменную в списке признаков
+        $('.feature-item').removeClass('bg-light');
+        $('.feature-item[data-column="' + target + '"]').addClass('bg-light');
+    }
+});
+
+// ========== ОСНОВНАЯ ФУНКЦИЯ ОБУЧЕНИЯ ==========
+
+function handleTrainClick() {
+    console.log('=== handleTrainClick вызвана ===');
+
+    // Сбор параметров
+    var target = $('#target').val();
+    var modelName = $('#modelName').val();
+    var modelType = $('#modelType').val();
+    var testSize = parseFloat($('#testSize').val());
+
+    // Сбор признаков
+    var features = [];
+    $('.feature-checkbox:checked').each(function() {
+        features.push($(this).val());
+    });
+
+    console.log('Целевая переменная:', target);
+    console.log('Признаки:', features);
+    console.log('Модель:', modelType, modelName);
+    console.log('Размер тестовой выборки:', testSize);
+
+    // Валидация
+    if (!target) {
+        alert('Пожалуйста, выберите целевую переменную!');
+        $('#target').focus();
+        return;
+    }
+
+    if (features.length === 0) {
+        alert('Пожалуйста, выберите хотя бы один признак!');
+        return;
+    }
+
+    if (!modelName || modelName.trim() === '') {
+        modelName = 'model_' + target + '_' + Date.now();
+        $('#modelName').val(modelName);
+    }
+
+    // Проверка, что целевая переменная не входит в признаки
+    if (features.includes(target)) {
+        alert('Целевая переменная не может быть в признаках! Она будет удалена из списка признаков.');
+        $('.feature-checkbox[value="' + target + '"]').prop('checked', false);
+        features = features.filter(function(f) { return f !== target; });
+    }
+
+    // Предупреждения для текстовых признаков
+    var textFeatures = features.filter(function(f) {
+        return COLUMN_TYPES[f] === 'text';
+    });
+
+    var targetType = COLUMN_TYPES[target] || 'text';
+    var warnings = [];
+
+    if (textFeatures.length > 0) {
+        warnings.push(textFeatures.length + ' текстовых признаков будут автоматически закодированы.');
+    }
+    if (targetType === 'text') {
+        warnings.push('Целевая переменная текстового типа - будет автоматически закодирована. Рекомендуется выполнить кодирование вручную.');
+    }
+
+    var confirmMsg = 'Начать обучение с параметрами:\n\n' +
+        'Целевая переменная: ' + target + ' (' + targetType + ')\n' +
+        'Признаков: ' + features.length + ' столбцов\n' +
+        'Модель: ' + modelType + '\n' +
+        'Название: ' + modelName + '\n\n';
+
+    if (warnings.length > 0) {
+        confirmMsg += 'Предупреждения:\n' + warnings.join('\n') + '\n\n';
+    }
+
+    confirmMsg += 'Продолжить?';
+
+    if (!confirm(confirmMsg)) return;
+
+    // Формирование конфигурации
+    var config = {
+        model_type: modelType,
+        target: target,
+        features: features,
+        model_name: modelName,
+        test_size: testSize
+    };
+
+    // Добавление специфичных параметров модели
+    if (modelType === 'ridge' || modelType === 'lasso') {
+        config.parameters = {
+            alpha: parseFloat($('#alpha').val() || 1.0)
+        };
+    } else if (modelType === 'polynomial') {
+        config.parameters = {
+            degree: parseInt($('#degree').val() || 2)
+        };
+    }
+
+    console.log('Конфигурация обучения:', config);
+
+    // Показываем прогресс
+    $('#resultsArea').hide();
+    $('#errorAlert').hide();
+    $('#successAlert').hide();
+    $('#trainingProgress').show();
+    $('#trainButton').prop('disabled', true);
+    $('#trainButtonText').text('Обучение...');
+
+    // Прокрутка к прогрессу
+    $('html, body').animate({
+        scrollTop: $('#trainingProgress').offset().top - 100
+    }, 300);
+
+    // Отправка AJAX запроса
+    $.ajax({
+        url: '/analysis/{{ dataset.id }}/train',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify(config),
+        timeout: 120000, // 2 минуты таймаут
+        success: function(response) {
+            console.log('Успех:', response);
+
+            $('#trainingProgress').hide();
+            $('#trainButton').prop('disabled', false);
+            $('#trainButtonText').text('Обучить модель');
+
+            // Показываем сообщение об успехе
+            if (response.message) {
+                $('#successMessage').text(response.message);
+                $('#successAlert').show();
+            }
+
+            // Отображаем результаты
+            displayResults(response);
+
+            // Прокрутка к результатам
+            $('html, body').animate({
+                scrollTop: $('#resultsArea').offset().top - 100
+            }, 500);
+        },
+        error: function(xhr, status, error) {
+            console.error('Ошибка:', { status: status, error: error, response: xhr.responseText });
+
+            $('#trainingProgress').hide();
+            $('#trainButton').prop('disabled', false);
+            $('#trainButtonText').text('Обучить модель');
+
+            var errorMsg = 'Ошибка при обучении модели. Пожалуйста, попробуйте снова.';
+            try {
+                var resp = JSON.parse(xhr.responseText);
+                errorMsg = resp.detail || errorMsg;
+            } catch(e) {}
+
+            if (xhr.status === 0) {
+                errorMsg = 'Нет ответа от сервера. Проверьте соединение.';
+            } else if (xhr.status === 413) {
+                errorMsg = 'Данные слишком большие. Попробуйте с меньшим количеством признаков.';
+            } else if (xhr.status === 504) {
+                errorMsg = 'Время ожидания истекло. Данные могут быть слишком большими.';
+            }
+
+            $('#errorMessage').text(errorMsg);
+            $('#errorAlert').show();
+
+            // Прокрутка к ошибке
+            $('html, body').animate({
+                scrollTop: $('#errorAlert').offset().top - 100
+            }, 300);
+        }
+    });
+}
+
+// ========== ОТОБРАЖЕНИЕ РЕЗУЛЬТАТОВ ==========
+
+function displayResults(results) {
+    console.log('Отображение результатов:', results);
+
+    $('#resultsArea').show();
+
+    // Метрики
+    if (results.metrics) {
+        var m = results.metrics;
+        var container = $('#metricsContainer');
+        container.empty();
+
+        var html = '';
+
+        // R² Score
+        if (m.r2 !== undefined) {
+            var r2Percent = (m.r2 * 100).toFixed(2);
+            var r2Color = m.r2 > 0.7 ? 'success' : m.r2 > 0.4 ? 'warning' : 'danger';
+            var r2Emoji = m.r2 > 0.7 ? '🎯' : m.r2 > 0.4 ? '👍' : '👎';
+            html += `
+                <div class="col-md-3 mb-3">
+                    <div class="card border-${r2Color} h-100">
+                        <div class="card-body text-center">
+                            <h3 class="text-${r2Color} mb-1">${r2Percent}% ${r2Emoji}</h3>
+                            <small class="text-muted">R² (коэф. детерминации)</small>
+                            <div class="progress mt-2" style="height: 4px;">
+                                <div class="progress-bar bg-${r2Color}" style="width: ${Math.min(100, m.r2 * 100)}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // RMSE
+        if (m.rmse !== undefined) {
+            html += `
+                <div class="col-md-3 mb-3">
+                    <div class="card border-info h-100">
+                        <div class="card-body text-center">
+                            <h4 class="text-info mb-1">${Number(m.rmse).toFixed(4)}</h4>
+                            <small class="text-muted">RMSE (меньше - лучше)</small>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // MAE
+        if (m.mae !== undefined) {
+            html += `
+                <div class="col-md-3 mb-3">
+                    <div class="card border-warning h-100">
+                        <div class="card-body text-center">
+                            <h4 class="text-warning mb-1">${Number(m.mae).toFixed(4)}</h4>
+                            <small class="text-muted">MAE (ср. абс. ошибка)</small>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Intercept
+        if (m.intercept !== undefined) {
+            html += `
+                <div class="col-md-3 mb-3">
+                    <div class="card border-secondary h-100">
+                        <div class="card-body text-center">
+                            <h5 class="text-secondary mb-1">${Number(m.intercept).toFixed(4)}</h5>
+                            <small class="text-muted">Свободный член (bias)</small>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        container.html(html);
+
+        // Таблица коэффициентов
+        if (m.coefficients && Object.keys(m.coefficients).length > 0) {
+            $('#coefficientsCard').show();
+            var tbody = $('#coefficientsBody');
+            tbody.empty();
+
+            var coefs = m.coefficients;
+            var entries = Object.entries(coefs);
+
+            // Сортировка по абсолютному значению
+            entries.sort(function(a, b) {
+                return Math.abs(b[1]) - Math.abs(a[1]);
+            });
+
+            // Находим максимальное абсолютное значение для масштабирования
+            var maxAbs = Math.max.apply(null, entries.map(function(e) { return Math.abs(e[1]); }));
+
+            entries.forEach(function(entry) {
+                var feature = entry[0];
+                var coef = entry[1];
+                var absCoef = Math.abs(coef);
+
+                var impact = coef > 0 ? 'Положительное' : coef < 0 ? 'Отрицательное' : 'Нейтральное';
+                var impactColor = coef > 0 ? 'success' : coef < 0 ? 'danger' : 'secondary';
+
+                // Сила
+                var strengthPercent = maxAbs > 0 ? (absCoef / maxAbs * 100) : 0;
+                var strength = strengthPercent > 66 ? 'Сильное' : strengthPercent > 33 ? 'Умеренное' : 'Слабое';
+                var strengthColor = strengthPercent > 66 ? 'danger' : strengthPercent > 33 ? 'warning' : 'info';
+
+                tbody.append(`
+                    <tr>
+                        <td><strong>${feature}</strong></td>
+                        <td><code>${Number(coef).toFixed(6)}</code></td>
+                        <td><span class="badge bg-${impactColor}">${impact}</span></td>
+                        <td>
+                            <span class="badge bg-${strengthColor}">${strength}</span>
+                            <div class="progress mt-1" style="height: 3px;">
+                                <div class="progress-bar bg-${strengthColor}" style="width: ${strengthPercent}%"></div>
+                            </div>
+                        </td>
+                    </tr>
+                `);
+            });
+        } else {
+            $('#coefficientsCard').hide();
+        }
+    }
+
+    // Модель сохранена
+    if (results.model_id) {
+        $('#modelSavedCard').show();
+        $('#modelSavedMessage').text(results.message || 'Модель успешно обучена!');
+        $('#modelLink').html(`
+            <a href="/analysis/models/${results.model_id}" class="btn btn-primary me-2">
+                <i class="fas fa-eye"></i> Просмотреть детали модели
+            </a>
+            <a href="/analysis/{{ dataset.id }}/models" class="btn btn-outline-secondary">
+                <i class="fas fa-list"></i> Все модели
+            </a>
+        `);
+    }
+}
+
+// ========== УВЕДОМЛЕНИЯ ==========
+
+function showToast(message, type) {
+    type = type || 'info';
+    var icon = type === 'success' ? '✓' : type === 'danger' ? '✗' : type === 'warning' ? '⚠' : 'ℹ';
+
+    var div = document.createElement('div');
+    div.style.cssText = 'position:fixed;top:20px;right:20px;z-index:9999;min-width:300px;max-width:500px;';
+    div.className = 'alert alert-' + type + ' alert-dismissible fade show shadow-lg';
+    div.innerHTML = '<strong>' + icon + ' ' + message + '</strong>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+    document.body.appendChild(div);
+    setTimeout(function() { div.remove(); }, 5000);
+}
+
+// ========== ИНИЦИАЛИЗАЦИЯ ==========
+
+console.log('Страница обучения готова');
+console.log('Доступные столбцы:', {{ all_columns | tojson | safe }});
+console.log('Типы столбцов:', COLUMN_TYPES);
+</script>
+
+<style>
+.feature-item {
+    padding: 2px 0;
+    transition: background-color 0.2s;
+}
+
+.feature-item:hover {
+    background-color: #f8f9fa;
+}
+
+.feature-item.bg-light {
+    background-color: #fff3cd !important;
+}
+
+.badge-sm {
+    font-size: 0.7em;
+    padding: 2px 6px;
+}
+
+#featureCheckboxes {
+    scrollbar-width: thin;
+}
+
+#featureCheckboxes::-webkit-scrollbar {
+    width: 6px;
+}
+
+#featureCheckboxes::-webkit-scrollbar-thumb {
+    background-color: #ccc;
+    border-radius: 3px;
+}
+
+.metric-card {
+    transition: transform 0.2s;
+}
+
+.metric-card:hover {
+    transform: translateY(-2px);
+}
+</style>
+{% endblock %}

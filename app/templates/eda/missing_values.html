@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+
+{% block title %}Пропущенные значения - {{ dataset.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="fas fa-exclamation-triangle"></i> Анализ пропущенных значений: {{ dataset.name }}
+    </h2>
+    <div class="btn-group">
+        <a href="/datasets/{{ dataset.id }}/view" class="btn btn-secondary">
+            <i class="fas fa-table"></i> Просмотр данных
+        </a>
+        <a href="/eda/{{ dataset.id }}/overview" class="btn btn-info">
+            <i class="fas fa-chart-pie"></i> Обзор
+        </a>
+    </div>
+</div>
+
+<!-- Summary -->
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card bg-primary text-white">
+            <div class="card-body text-center">
+                <h3>{{ total_rows }}</h3>
+                <p>Всего строк</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card bg-warning text-white">
+            <div class="card-body text-center">
+                <h3>{{ total_missing }}</h3>
+                <p>Всего пропусков</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card bg-{{ 'danger' if total_missing > 0 else 'success' }} text-white">
+            <div class="card-body text-center">
+                <h3>{{ "%.1f"|format((total_missing / (total_rows * missing_info|length)) * 100) if missing_info|length > 0 else 0 }}%</h3>
+                <p>Общий процент пропусков</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Missing Values Plot -->
+{% if missing_plot %}
+<div class="card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0"><i class="fas fa-chart-bar"></i> Визуализация пропущенных значений</h5>
+    </div>
+    <div class="card-body text-center">
+        <img src="data:image/png;base64,{{ missing_plot }}" class="img-fluid" alt="График пропущенных значений">
+    </div>
+</div>
+{% endif %}
+
+<!-- Per Column Analysis -->
+<div class="card mb-4">
+    <div class="card-header bg-primary text-white">
+        <h5 class="mb-0"><i class="fas fa-columns"></i> Пропуски по столбцам</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover" id="missingTable">
+                <thead>
+                    <tr>
+                        <th>Столбец</th>
+                        <th>Тип данных</th>
+                        <th>Количество пропусков</th>
+                        <th>Процент пропусков</th>
+                        <th>Визуализация</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for col_info in missing_info %}
+                    <tr>
+                        <td><strong>{{ col_info.column }}</strong></td>
+                        <td>
+                            <span class="badge bg-secondary">{{ col_info.dtype }}</span>
+                        </td>
+                        <td>{{ col_info.missing_count }}</td>
+                        <td>
+                            <span class="badge bg-{{ 'danger' if col_info.missing_percentage > 50
+                                                  else 'warning' if col_info.missing_percentage > 20
+                                                  else 'info' if col_info.missing_percentage > 0
+                                                  else 'success' }}">
+                                {{ col_info.missing_percentage }}%
+                            </span>
+                        </td>
+                        <td>
+                            <div class="progress" style="height: 20px;">
+                                <div class="progress-bar bg-{{ 'danger' if col_info.missing_percentage > 50
+                                                              else 'warning' if col_info.missing_percentage > 20
+                                                              else 'info' }}"
+                                     role="progressbar"
+                                     style="width: {{ col_info.missing_percentage }}%"
+                                     aria-valuenow="{{ col_info.missing_percentage }}"
+                                     aria-valuemin="0"
+                                     aria-valuemax="100">
+                                    {% if col_info.missing_count > 0 %}
+                                    {{ col_info.missing_percentage }}%
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            {% if col_info.missing_count > 0 %}
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-danger"
+                                        onclick="handleMissing('{{ col_info.column }}', 'drop')">
+                                    <i class="fas fa-trash"></i> Удалить строки
+                                </button>
+                                <button class="btn btn-outline-warning"
+                                        onclick="handleMissing('{{ col_info.column }}', 'fill', 'mean')">
+                                    <i class="fas fa-fill"></i> Заполнить средним
+                                </button>
+                                <button class="btn btn-outline-info"
+                                        onclick="handleMissing('{{ col_info.column }}', 'fill', 'median')">
+                                    <i class="fas fa-fill-drip"></i> Заполнить медианой
+                                </button>
+                                <button class="btn btn-outline-success"
+                                        onclick="handleMissing('{{ col_info.column }}', 'fill', 'mode')">
+                                    <i class="fas fa-fill"></i> Заполнить модой
+                                </button>
+                            </div>
+                            {% else %}
+                            <span class="badge bg-success">Нет пропусков</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Bulk Actions -->
+{% if total_missing > 0 %}
+<div class="card">
+    <div class="card-header bg-danger text-white">
+        <h5 class="mb-0"><i class="fas fa-tools"></i> Массовая обработка пропусков</h5>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-3">
+                <button class="btn btn-outline-danger w-100 mb-2" onclick="bulkHandleMissing('drop')">
+                    <i class="fas fa-trash"></i> Удалить все строки с пропусками
+                </button>
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-outline-warning w-100 mb-2" onclick="bulkHandleMissing('fill', 'mean')">
+                    <i class="fas fa-calculator"></i> Заполнить все средним
+                </button>
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-outline-info w-100 mb-2" onclick="bulkHandleMissing('fill', 'median')">
+                    <i class="fas fa-calculator"></i> Заполнить все медианой
+                </button>
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-outline-success w-100 mb-2" onclick="bulkHandleMissing('fill', 'mode')">
+                    <i class="fas fa-chart-bar"></i> Заполнить все модой
+                </button>
+            </div>
+        </div>
+
+        <hr>
+
+        <div class="row">
+            <div class="col-md-6">
+                <button class="btn btn-outline-secondary w-100" onclick="bulkHandleMissing('ffill')">
+                    <i class="fas fa-arrow-down"></i> Заполнить вперед
+                </button>
+            </div>
+            <div class="col-md-6">
+                <button class="btn btn-outline-secondary w-100" onclick="bulkHandleMissing('bfill')">
+                    <i class="fas fa-arrow-up"></i> Заполнить назад
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function handleMissing(column, method, fillMethod) {
+    let message = `Вы уверены, что хотите ${method === 'drop' ? 'удалить строки с пропусками' : 'заполнить пропуски'} `;
+    if (fillMethod) {
+        message += `используя ${fillMethod === 'mean' ? 'среднее' : fillMethod === 'median' ? 'медиану' : 'моду'}`;
+    }
+    message += ` для столбца '${column}'?`;
+
+    if (confirm(message)) {
+        const strategy = {
+            columns: [column],
+            method: method
+        };
+
+        if (fillMethod) {
+            strategy.fill_method = fillMethod;
+        }
+
+        $.ajax({
+            url: '/datasets/{{ dataset.id }}/handle-missing',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ strategy: strategy }),
+            success: function(response) {
+                alert(response.message || 'Пропуски обработаны успешно');
+                location.reload();
+            },
+            error: function(xhr) {
+                alert('Ошибка: ' + (xhr.responseJSON?.detail || 'Неизвестная ошибка'));
+            }
+        });
+    }
+}
+
+function bulkHandleMissing(method, fillMethod) {
+    let message = `Вы уверены, что хотите ${method === 'drop' ? 'удалить строки с пропусками' : 'заполнить пропуски'}`;
+    if (fillMethod) {
+        message += ` используя ${fillMethod === 'mean' ? 'среднее' : fillMethod === 'median' ? 'медиану' : 'моду'}`;
+    }
+    message += ` для ВСЕХ столбцов?`;
+
+    if (confirm(message)) {
+        const columns = [];
+        {% for col_info in missing_info %}
+        columns.push('{{ col_info.column }}');
+        {% endfor %}
+
+        const strategy = {
+            columns: columns,
+            method: method
+        };
+
+        if (fillMethod) {
+            strategy.fill_method = fillMethod;
+        }
+
+        $.ajax({
+            url: '/datasets/{{ dataset.id }}/handle-missing',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ strategy: strategy }),
+            success: function(response) {
+                alert(response.message || 'Пропуски обработаны успешно');
+                location.reload();
+            },
+            error: function(xhr) {
+                alert('Ошибка: ' + (xhr.responseJSON?.detail || 'Неизвестная ошибка'));
+            }
+        });
+    }
+}
+
+// Инициализация DataTable
+$(document).ready(function() {
+    $('#missingTable').DataTable({
+        pageLength: 25,
+        responsive: true,
+        order: [[2, 'desc']],
+        dom: 'Bfrtip',
+        buttons: ['copy', 'excel']
+    });
+});
+</script>
+{% endblock %}
